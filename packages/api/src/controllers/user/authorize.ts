@@ -5,8 +5,8 @@ import { genericErrors } from "../../http/openapi-helpers.ts";
 import { withRateLimit } from "../../middleware/rateLimit.ts";
 import { createPendingAuth } from "../../models/authorize.ts";
 import { getClient } from "../../models/clients.ts";
-import { getUserClientConsent, parseScopes } from "../../models/consents.ts";
-import { getUserOrganizations, isUserOtpRequired } from "../../models/rbac.ts";
+import { resolveSilentConsent } from "../../models/consents.ts";
+import { isUserOtpRequired } from "../../models/rbac.ts";
 import { getSession, getSessionId } from "../../services/sessions.ts";
 import { createZkPubKid, parseZkPub } from "../../services/zkDelivery.ts";
 import type { AuthorizationRequest, Context, ControllerSchema } from "../../types.ts";
@@ -17,30 +17,8 @@ import {
 import { generateRandomString } from "../../utils/crypto.ts";
 import { parseQueryParams } from "../../utils/http.ts";
 import { validateCodeChallenge } from "../../utils/pkce.ts";
+import { isAllowedRedirectUri } from "../../utils/redirectUris.ts";
 import { resolveGrantedScopes } from "./token.ts";
-
-async function resolveRememberedConsent(
-  context: Context,
-  userSub: string,
-  clientId: string,
-  grantedScopes: string[],
-  requireOrganizationSelection: boolean,
-  requestedOrganizationId: string | undefined
-): Promise<{ organizationId: string | undefined } | null> {
-  const consent = await getUserClientConsent(context, userSub, clientId);
-  if (!consent) return null;
-  const consentedScopes = new Set(parseScopes(consent.scopes));
-  if (!grantedScopes.every((scope) => consentedScopes.has(scope))) return null;
-  if (!requireOrganizationSelection) return { organizationId: requestedOrganizationId };
-  const activeOrganizationIds = (await getUserOrganizations(context, userSub))
-    .filter((membership) => membership.status === "active")
-    .map((membership) => membership.organizationId);
-  if (activeOrganizationIds.length !== 1) return null;
-  const organizationId = activeOrganizationIds[0];
-  if (!consent.organizationId || consent.organizationId !== organizationId) return null;
-  if (requestedOrganizationId && requestedOrganizationId !== organizationId) return null;
-  return { organizationId };
-}
 
 const PromptSchema = z
   .string()
@@ -96,7 +74,7 @@ export const getAuthorize = withRateLimit("opaque")(async function getAuthorize(
     throw new UnauthorizedClientError("authorization_code grant not allowed for this client");
   }
 
-  if (!client.redirectUris.includes(authRequest.redirect_uri)) {
+  if (!isAllowedRedirectUri(client.redirectUris, authRequest.redirect_uri)) {
     throw new InvalidRequestError("Invalid redirect_uri");
   }
 
@@ -146,22 +124,15 @@ export const getAuthorize = withRateLimit("opaque")(async function getAuthorize(
   const userSub = sessionData?.sub;
   const prompts = new Set((authRequest.prompt ?? "").split(/\s+/).filter(Boolean));
   const accountChoiceAllowed = prompts.has("select_account");
-  const consentAllowed =
-    client.rememberConsent &&
-    !prompts.has("login") &&
-    !prompts.has("consent") &&
-    !prompts.has("select_account");
-  const consented =
-    userSub && consentAllowed
-      ? await resolveRememberedConsent(
-          context,
-          userSub,
-          authRequest.client_id,
-          grantedScopes,
-          client.requireOrganizationSelection,
-          authRequest.organization_id
-        )
-      : null;
+  const consented = userSub
+    ? await resolveSilentConsent(context, client, {
+        userSub,
+        scope: grantedScope,
+        prompt: authRequest.prompt,
+        redirectUri: authRequest.redirect_uri,
+        organizationId: authRequest.organization_id,
+      })
+    : null;
 
   if (prompts.has("none")) {
     const signedIn =

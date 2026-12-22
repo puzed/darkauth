@@ -199,6 +199,15 @@ test("multi-org user keeps organizations and can switch active org", async () =>
   assert.equal(typeof (await refresh.json()).id_token, "string");
 });
 
+test("refuses silent sign-in to a native redirect as DarkAuth does", async () => {
+  for (const redirectUri of ["http://127.0.0.1:49152/callback", "com.example.app:/callback"]) {
+    const query = new URLSearchParams({ client_id: "atlas", redirect_uri: redirectUri, state: "s", prompt: "none" });
+    const response = await fetch(`${baseUrl}/authorize?${query}`, { redirect: "manual" });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), `${redirectUri}?error=consent_required&state=s`);
+  }
+});
+
 async function login(fields: Record<string, string | string[]>) {
   const verifier = "test-verifier";
   const challenge = createHash("sha256").update(verifier).digest("base64url");

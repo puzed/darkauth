@@ -24,7 +24,7 @@ Use this checklist when reviewing a DarkAuth deployment or preparing for a secur
 
 ## OAuth clients
 
-- Redirect URIs are exact.
+- Redirect URIs are exact, except for the port of `http://127.0.0.1` and `http://[::1]`.
 - Public clients require PKCE.
 - Confidential secrets are stored safely.
 - ZK delivery is enabled only for clients that verify hash binding.

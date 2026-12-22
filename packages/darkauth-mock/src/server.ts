@@ -83,7 +83,13 @@ export function createDarkAuthMockServer(config: MockConfig, signingKey: Signing
       if (request.method === "GET" && url.pathname === "/") return sendHtml(response, landingPage(config));
       if (request.method === "GET" && url.pathname === "/.well-known/openid-configuration") return sendJson(response, discovery(config));
       if (request.method === "GET" && url.pathname === "/.well-known/jwks.json") return sendJson(response, { keys: [signingKey.publicJwk] });
-      if (request.method === "GET" && url.pathname === "/authorize") return sendHtml(response, authorizePage(config, url));
+      if (request.method === "GET" && url.pathname === "/authorize") {
+        const refusal = nativeSilentRefusal(url);
+        if (!refusal) return sendHtml(response, authorizePage(config, url));
+        response.writeHead(302, { location: refusal });
+        response.end();
+        return;
+      }
       if (request.method === "POST" && url.pathname === "/authorize/continue") {
         const authUrl = await continueAuthorize(config, state, await readForm(request));
         response.writeHead(303, { location: authUrl.toString() });
@@ -146,6 +152,19 @@ export function createDarkAuthMockServer(config: MockConfig, signingKey: Signing
       sendJson(response, { error: "invalid_request", message }, 400);
     }
   });
+}
+
+function nativeSilentRefusal(url: URL) {
+  if (url.searchParams.get("prompt") !== "none") return null;
+  const redirectUri = url.searchParams.get("redirect_uri");
+  if (!redirectUri) return null;
+  const callback = new URL(redirectUri);
+  const web = callback.protocol === "http:" || callback.protocol === "https:";
+  if (web && !["127.0.0.1", "[::1]", "localhost"].includes(callback.hostname)) return null;
+  callback.searchParams.set("error", "consent_required");
+  const state = url.searchParams.get("state");
+  if (state) callback.searchParams.set("state", state);
+  return callback.toString();
 }
 
 export function discovery(config: MockConfig) {

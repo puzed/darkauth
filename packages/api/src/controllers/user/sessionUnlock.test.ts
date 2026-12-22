@@ -520,6 +520,86 @@ test("clients with rememberConsent disabled record no consent and never auto-fin
   }
 });
 
+test("native redirects need approval every time and match any loopback port", async () => {
+  const { context, cleanup } = await createContext();
+  try {
+    await createUser(context);
+    await insertSession(context, "current", signIn("sign-in-a"));
+    await createClient(context, {
+      clientId: "atlas",
+      name: "Atlas",
+      type: "public",
+      requirePkce: true,
+      requireOrganizationSelection: false,
+      redirectUris: [
+        "https://atlas.example/callback",
+        "http://127.0.0.1/callback",
+        "http://localhost:4000/callback",
+        "com.example.atlas:/callback",
+      ],
+      scopes: ["openid", "profile"],
+    });
+    const pkce = { code_challenge: sha256Base64Url("v".repeat(43)), code_challenge_method: "S256" };
+    const finalize = (request: URL, automatic: boolean) =>
+      call(postAuthorizeFinalize, context, {
+        method: "POST",
+        url: "/authorize/finalize",
+        sessionId: "current",
+        body: new URLSearchParams({
+          request_id: request.searchParams.get("request_id") as string,
+          approve: "true",
+          ...(automatic ? { automatic: "true" } : {}),
+        }),
+      });
+
+    await assert.rejects(finalize(await authorize(context, pkce), true), /approval/);
+    assert.equal((await finalize(await authorize(context, pkce), false)).statusCode, 200);
+    const remembered = await authorize(context, pkce);
+    assert.equal(remembered.searchParams.get("auto_finalize"), "1");
+    assert.equal((await finalize(remembered, true)).statusCode, 200);
+
+    for (const redirectUri of [
+      "http://127.0.0.1:49152/callback",
+      "http://localhost:4000/callback",
+      "com.example.atlas:/callback",
+    ]) {
+      const native = { ...pkce, redirect_uri: redirectUri };
+      const silent = await authorize(context, { ...native, prompt: "none" });
+      assert.equal(silent.protocol, new URL(redirectUri).protocol);
+      assert.equal(silent.host, new URL(redirectUri).host);
+      assert.equal(silent.searchParams.get("error"), "consent_required");
+      const request = await authorize(context, native);
+      assert.equal(request.searchParams.get("auto_finalize"), null);
+      await assert.rejects(finalize(request, true), /approval/);
+      const approved = await finalize(request, false);
+      assert.equal((approved.json as { redirect_uri: string }).redirect_uri, redirectUri);
+      const code = (approved.json as { code: string }).code;
+      const stored = (await context.db.query.authCodes.findMany()).find((row) => row.code === code);
+      assert.equal(stored?.redirectUri, redirectUri);
+      assert.equal((await authorize(context, native)).searchParams.get("auto_finalize"), null);
+    }
+
+    await assert.rejects(
+      authorize(context, { ...pkce, redirect_uri: "http://localhost:4001/callback" }),
+      /Invalid redirect_uri/
+    );
+    const restarted = await call(postAuthorizeRestart, context, {
+      method: "POST",
+      url: "/authorize/restart",
+      body: new URLSearchParams({
+        client_id: "atlas",
+        redirect_uri: "http://127.0.0.1:49153/callback",
+        error: "consent_required",
+      }),
+    });
+    const target = new URL((restarted.json as { redirect_url: string }).redirect_url);
+    assert.equal(target.host, "127.0.0.1:49153");
+    assert.equal(target.searchParams.get("error"), "consent_required");
+  } finally {
+    await cleanup();
+  }
+});
+
 test("expired authorization requests are returned to the client's registered redirect", async () => {
   const { context, cleanup } = await createContext();
   try {

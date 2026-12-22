@@ -16,6 +16,7 @@ import {
   requestPasswordResetEmail,
   shouldShowPasswordResetLink,
 } from "./passwordReset.ts";
+import { createSession, getActiveRefreshTokenSession, getSession } from "./sessions.ts";
 
 function createLogger() {
   return {
@@ -198,6 +199,44 @@ test("finishPasswordResetRegistration replaces auth credentials without rewrappi
         ["env_user-a_recovery_1", "recovery", "recovery-wrapped-ark"],
       ]
     );
+  } finally {
+    await cleanup();
+  }
+});
+
+test("finishPasswordResetRegistration ends every session and client refresh token of the user", async () => {
+  const { context, cleanup } = await createDatabaseContext();
+  try {
+    await context.db.insert(users).values([
+      { sub: "user-a", email: "user-a@example.com", name: "User A" },
+      { sub: "user-b", email: "user-b@example.com", name: "User B" },
+    ]);
+    const portal = await createSession(context, "user", { sub: "user-a" });
+    const app = await createSession(context, "user", { sub: "user-a", clientId: "atlas" });
+    const other = await createSession(context, "user", { sub: "user-b", clientId: "atlas" });
+    assert.ok(await getActiveRefreshTokenSession(context, app.refreshToken));
+    const { token } = await createPasswordResetToken(context, {
+      userSub: "user-a",
+      email: "user-a@example.com",
+      ttlMinutes: 30,
+    });
+    context.services.opaque = {
+      finishRegistration: async () => ({
+        envelope: new Uint8Array([1]),
+        serverPublicKey: new Uint8Array([2]),
+      }),
+    };
+
+    await finishPasswordResetRegistration(context, {
+      token,
+      recordBuffer: new Uint8Array([3]),
+      exportKeyHash: "new-export-key-hash",
+      ipAddress: "127.0.0.1",
+    });
+
+    assert.equal(await getSession(context, portal.sessionId), null);
+    assert.equal(await getActiveRefreshTokenSession(context, app.refreshToken), undefined);
+    assert.ok(await getActiveRefreshTokenSession(context, other.refreshToken));
   } finally {
     await cleanup();
   }

@@ -5,8 +5,14 @@ import { genericErrors } from "../../http/openapi-helpers.ts";
 import { getClient } from "../../models/clients.ts";
 import type { Context, ControllerSchema } from "../../types.ts";
 import { readBody, sendJsonValidated } from "../../utils/http.ts";
+import { isAllowedRedirectUri } from "../../utils/redirectUris.ts";
 
-const ErrorSchema = z.enum(["invalid_request", "interaction_required"]);
+const ErrorSchema = z.enum(["invalid_request", "interaction_required", "consent_required"]);
+const ERROR_DESCRIPTIONS = {
+  invalid_request: "Authorization request has expired",
+  interaction_required: "User interaction is required to unlock encrypted app access",
+  consent_required: "User approval is required",
+} as const;
 const RequestSchema = z.object({
   client_id: z.string().min(1),
   redirect_uri: z.string().min(1),
@@ -32,19 +38,14 @@ export async function postAuthorizeRestart(
 
   const client = await getClient(context, parsed.data.client_id);
   if (!client) throw new InvalidRequestError("Unknown client");
-  if (!client.redirectUris.includes(parsed.data.redirect_uri)) {
+  if (!isAllowedRedirectUri(client.redirectUris, parsed.data.redirect_uri)) {
     throw new InvalidRequestError("Invalid redirect URI");
   }
 
   const error = parsed.data.error ?? "invalid_request";
   const redirectUrl = new URL(parsed.data.redirect_uri);
   redirectUrl.searchParams.set("error", error);
-  redirectUrl.searchParams.set(
-    "error_description",
-    error === "interaction_required"
-      ? "User interaction is required to unlock encrypted app access"
-      : "Authorization request has expired"
-  );
+  redirectUrl.searchParams.set("error_description", ERROR_DESCRIPTIONS[error]);
   if (parsed.data.state) redirectUrl.searchParams.set("state", parsed.data.state);
 
   sendJsonValidated(response, 200, { redirect_url: redirectUrl.toString() }, ResponseSchema);

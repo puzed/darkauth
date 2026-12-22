@@ -98,7 +98,7 @@ test("Authorize separates password verification from finalization errors", () =>
 test("Authorize finalizes non-ZK requests without local key unwrap", () => {
   const zkBranch = source.indexOf("if (approve && authRequest.hasZk) {");
   const nonZkFinalize = source.indexOf(
-    "const authResponse = await submitAuthorization({ approve });",
+    "const authResponse = await submitAuthorization({ approve, automatic: auto });",
     zkBranch
   );
   const redirect = source.indexOf(
@@ -307,4 +307,10 @@ test("silent authorization requests return an OIDC error instead of showing an u
     -1
   );
   assert.notEqual(source.indexOf('.has(\n    "none"\n  )'), -1);
+});
+
+test("automatic approvals are marked so the server can require consent", () => {
+  assert.notEqual(source.indexOf("await finalizeWithZk(ark, auto);"), -1);
+  assert.notEqual(source.indexOf("submitAuthorization({ approve, automatic: auto })"), -1);
+  assert.notEqual(source.indexOf('returnRequestToApp("consent_required")'), -1);
 });
