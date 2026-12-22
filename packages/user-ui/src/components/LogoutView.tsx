@@ -1,11 +1,10 @@
+import { Alert, Button } from "@DarkAuth/ui";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import apiService from "../services/api";
 import { logger } from "../services/logger";
 import { clearAllUnlockedArks } from "../services/unlockedArk";
-import AuthViewFrame from "./AuthViewFrame";
-import viewStyles from "./LoginView.module.css";
-import styles from "./Register.module.css";
+import AuthFrame from "./AuthFrame";
 
 export default function LogoutView() {
   const navigate = useNavigate();
@@ -41,54 +40,26 @@ export default function LogoutView() {
     }
   };
 
+  if (signedOut) {
+    return (
+      <AuthFrame title="Signed out">
+        <Alert tone="success">You have been signed out.</Alert>
+        <Button fullWidth asChild>
+          <Link to="/login">Sign in again</Link>
+        </Button>
+      </AuthFrame>
+    );
+  }
+
   return (
-    <AuthViewFrame>
-      <div className={styles.authContainer}>
-        {signedOut ? (
-          <>
-            <h2 className={styles.formTitle}>Signed out</h2>
-            <output className={viewStyles.successAlert} aria-live="polite">
-              <span className={viewStyles.successText}>You have been signed out.</span>
-            </output>
-            <div className={styles.stageActions}>
-              <Link className={styles.linkButton} to="/login">
-                Sign in again
-              </Link>
-            </div>
-          </>
-        ) : (
-          <>
-            <h2 className={styles.formTitle}>Sign out?</h2>
-            <p className={styles.formFooter}>Do you want to sign out of DarkAuth?</p>
-            {error ? <div className={styles.errorText}>{error}</div> : null}
-            <button
-              type="button"
-              className={styles.primaryButton}
-              onClick={signOut}
-              disabled={loading}
-            >
-              {loading ? (
-                <>
-                  <span className={styles.loadingSpinner} />
-                  Signing out...
-                </>
-              ) : (
-                "Sign out"
-              )}
-            </button>
-            <div className={styles.stageActions}>
-              <button
-                type="button"
-                className={styles.linkButton}
-                onClick={() => navigate("/apps")}
-                disabled={loading}
-              >
-                Cancel
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </AuthViewFrame>
+    <AuthFrame title="Sign out?" description="You will need to sign in again to use your apps.">
+      {error ? <Alert tone="danger">{error}</Alert> : null}
+      <Button fullWidth onClick={signOut} loading={loading}>
+        {loading ? "Signing out..." : "Sign out"}
+      </Button>
+      <Button variant="secondary" fullWidth onClick={() => navigate("/apps")} disabled={loading}>
+        Cancel
+      </Button>
+    </AuthFrame>
   );
 }

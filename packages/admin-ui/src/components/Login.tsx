@@ -1,12 +1,10 @@
-import { Loader2, Lock } from "lucide-react";
-import { useEffect, useId, useState } from "react";
-import AuthFrame from "@/components/auth/AuthFrame";
-import { Button } from "@/components/ui/button";
+import { Alert, Button, Field, Form, Input, PasswordInput } from "@DarkAuth/ui";
+import { useEffect, useState } from "react";
+import AuthFrame from "@/components/AuthFrame";
 import adminApiService from "@/services/api";
 import authService from "@/services/auth";
 import { logger } from "@/services/logger";
 import adminOpaqueService, { type AdminOpaqueLoginState } from "@/services/opaque";
-import styles from "./Login.module.css";
 
 interface AdminLoginProps {
   onLogin: (adminData: {
@@ -34,8 +32,6 @@ interface FormErrors {
 }
 
 export default function AdminLogin({ onLogin }: AdminLoginProps) {
-  const emailId = useId();
-  const passwordId = useId();
   const [formData, setFormData] = useState<FormData>({
     email: "",
     password: "",
@@ -196,67 +192,34 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
   };
 
   return (
-    <AuthFrame title="DarkAuth Admin" description="Secure Administration Panel">
-      <form onSubmit={handleSubmit} noValidate>
-        <div className={styles.formGroup}>
-          <label className={styles.label} htmlFor={emailId}>
-            Admin Email
-          </label>
-          <input
-            className={`${styles.input} ${errors.email ? styles.error : ""}`}
+    <AuthFrame title="Sign in">
+      <Form onSubmit={handleSubmit}>
+        {errors.general && <Alert tone="danger">{errors.general}</Alert>}
+        <Field label="Email" error={errors.email} required>
+          <Input
             type="email"
-            id={emailId}
             name="email"
             value={formData.email}
             onChange={handleInputChange}
             placeholder="admin@yourcompany.com"
             disabled={loading}
             autoComplete="email"
-            required
           />
-          {errors.email && <p className={styles.errorText}>{errors.email}</p>}
-        </div>
-
-        <div className={styles.formGroup}>
-          <label className={styles.label} htmlFor={passwordId}>
-            Password
-          </label>
-          <input
-            className={`${styles.input} ${errors.password ? styles.error : ""}`}
-            type="password"
-            id={passwordId}
+        </Field>
+        <Field label="Password" error={errors.password} required>
+          <PasswordInput
             name="password"
             value={formData.password}
             onChange={handleInputChange}
-            placeholder="Your admin password"
+            placeholder="Enter your password"
             disabled={loading}
             autoComplete="current-password"
-            required
           />
-          {errors.password && <p className={styles.errorText}>{errors.password}</p>}
-        </div>
-
-        {errors.general && <div className={styles.alert}>{errors.general}</div>}
-
-        <div className={styles.actions}>
-          <Button type="submit" size="lg" disabled={loading} style={{ width: "100%" }}>
-            {loading ? (
-              <>
-                <Loader2
-                  size={16}
-                  style={{ marginRight: 8, animation: "spin 1s linear infinite" }}
-                />
-                Authenticating...
-              </>
-            ) : (
-              <>
-                <Lock size={16} style={{ marginRight: 8 }} />
-                Sign In
-              </>
-            )}
-          </Button>
-        </div>
-      </form>
+        </Field>
+        <Button type="submit" fullWidth loading={loading}>
+          {loading ? "Signing in..." : "Sign in"}
+        </Button>
+      </Form>
     </AuthFrame>
   );
 }

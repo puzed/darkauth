@@ -11,7 +11,6 @@ test("branding preview delegates user surfaces to shared user-ui components", ()
   assert.match(source, /from "@DarkAuth\/user-ui\/src\/exports"/);
   for (const component of [
     "Authorize",
-    "AuthorizePageFrame",
     "Dashboard",
     "LoginView",
     "Profile",
@@ -26,7 +25,6 @@ test("branding preview delegates user surfaces to shared user-ui components", ()
 });
 
 test("branding authorize preview uses the real authorize component for variants", () => {
-  assert.match(source, /<AuthorizePageFrame>/);
   assert.match(source, /<Authorize\s/);
   assert.match(source, /requireOrganizationSelection/);
   assert.match(source, /hasZkDeliveryScope/);

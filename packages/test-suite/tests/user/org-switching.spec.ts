@@ -1,3 +1,4 @@
+import { expectAccessibleInAllModes } from '../../setup/helpers/accessibility.js'
 import { expect, test } from '@playwright/test'
 import { eq } from 'drizzle-orm'
 import { users } from '@DarkAuth/api/src/db/schema.ts'
@@ -134,6 +135,7 @@ test.describe.serial('Organization switching browser flows', () => {
     ).toBeVisible()
     await expect(page.locator('input[name="organization_id"]')).toHaveCount(2)
     await expect(page.getByLabel('Browser Switch Org')).toBeVisible()
+    await expectAccessibleInAllModes(page, { path: '/authorize', ready: 'Permissions' })
   })
 
   test('/switch-org returns to a registered app URL', async ({ page }) => {
@@ -149,6 +151,7 @@ test.describe.serial('Organization switching browser flows', () => {
     await expect(page.getByRole('heading', { name: 'Switch organization' })).toBeVisible({
       timeout: 15000,
     })
+    await expectAccessibleInAllModes(page, { path: '/switch-org', ready: 'Signed in as' })
     await expect(page.getByLabel('Browser Switch Org')).toBeChecked()
     await page.getByRole('button', { name: 'Switch organization' }).click()
     await page.waitForURL(returnTo, { timeout: 15000 })

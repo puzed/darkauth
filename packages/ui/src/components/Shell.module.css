@@ -59,6 +59,27 @@
   margin-right: calc(var(--da-space-3) * -1);
 }
 
+.authBrand {
+  display: grid;
+  gap: var(--da-space-1);
+  min-width: 0;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: var(--da-space-3);
+  min-width: 0;
+  font-size: var(--da-font-sm);
+}
+
+.identityText {
+  display: grid;
+  min-width: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .authHeading h1 {
   margin: 0;
   font-size: var(--da-font-xl);
@@ -77,12 +98,6 @@
   color: var(--da-color-text-muted);
   font-size: var(--da-font-sm);
   text-align: center;
-}
-
-.authFooter a,
-.authFooter button:not([class]) {
-  color: var(--da-color-link);
-  font-weight: var(--da-font-weight-medium);
 }
 
 .app {

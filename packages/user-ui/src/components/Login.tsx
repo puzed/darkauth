@@ -1,4 +1,15 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import {
+  Alert,
+  Button,
+  Divider,
+  Field,
+  Form,
+  Input,
+  LoadingState,
+  PasswordInput,
+} from "@DarkAuth/ui";
+import { KeyRound } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useBranding } from "../hooks/useBranding";
 import apiService from "../services/api";
@@ -14,9 +25,7 @@ import {
   getPasskeyPrfResult,
   serializeAuthenticationResponse,
 } from "../services/webauthn";
-import Button from "./Button";
-import styles from "./Login.module.css";
-import viewStyles from "./LoginView.module.css";
+import AuthFrame from "./AuthFrame";
 
 interface LoginProps {
   onLogin: (sessionData: {
@@ -52,7 +61,6 @@ export default function Login({
   skipClientCheck = false,
   onClientCheckResolved,
 }: LoginProps) {
-  const uid = useId();
   const branding = useBranding();
   const [formData, setFormData] = useState<FormData>({
     email: "",
@@ -399,165 +407,129 @@ export default function Login({
     return null;
   }
 
+  const ready = !clientCheckLoading && !clientCheckError;
+
   return (
-    <div className={styles.authContainer}>
-      <h2 className={styles.formTitle}>{branding.getText("welcomeBack", "Welcome back")}</h2>
+    <AuthFrame
+      title={branding.getText("welcomeBack", "Welcome back")}
+      footer={
+        ready && window.__APP_CONFIG__?.features?.selfRegistrationEnabled ? (
+          <>
+            {branding.getText("noAccount", "Don't have an account?")}{" "}
+            <Button variant="link" onClick={onSwitchToRegister} disabled={loading}>
+              {branding.getText("signup", "Sign up")}
+            </Button>
+          </>
+        ) : null
+      }
+    >
       {clientCheckLoading ? (
-        <div className={styles.clientCheckLoading} data-testid="client-check-loading">
-          <span className={styles.loadingSpinner} />
+        <div data-testid="client-check-loading">
+          <LoadingState />
         </div>
       ) : null}
       {clientCheckError ? (
-        <div className={styles.errorMessage} data-testid="client-check-error">
-          {clientCheckError}
+        <div data-testid="client-check-error">
+          <Alert tone="danger">{clientCheckError}</Alert>
         </div>
       ) : null}
-
-      {!clientCheckLoading && !clientCheckError ? (
-        <form className={styles.form} onSubmit={handleSubmit} noValidate>
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel} htmlFor={`${uid}-email`}>
-              {branding.getText("email", "Email")}
-            </label>
-            <input
+      {ready ? (
+        <Form onSubmit={handleSubmit}>
+          {errors.general ? (
+            <Alert
+              tone="danger"
+              action={
+                unverifiedEmail ? (
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    loading={resendLoading}
+                    onClick={async () => {
+                      try {
+                        setResendLoading(true);
+                        const result = await apiService.resendEmailVerification(unverifiedEmail);
+                        setResendMessage(result.message);
+                      } catch (error) {
+                        setResendMessage(
+                          error instanceof Error
+                            ? error.message
+                            : "Failed to resend verification email"
+                        );
+                      } finally {
+                        setResendLoading(false);
+                      }
+                    }}
+                  >
+                    Resend verification email
+                  </Button>
+                ) : null
+              }
+            >
+              {errors.general}
+            </Alert>
+          ) : null}
+          {resendMessage ? <Alert>{resendMessage}</Alert> : null}
+          <Field label={branding.getText("email", "Email")} error={errors.email} required>
+            <Input
               type="email"
-              id={`${uid}-email`}
               name="email"
               value={formData.email}
               onChange={handleInputChange}
               placeholder={branding.getText("emailPlaceholder", "Enter your email")}
-              className={`${styles.formInput} ${errors.email ? styles.error : ""}`}
               disabled={loading}
               autoComplete="email"
-              required
             />
-            {errors.email && <div className={styles.errorText}>{errors.email}</div>}
-          </div>
-
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel} htmlFor={`${uid}-password`}>
-              {branding.getText("password", "Password")}
-            </label>
-            <input
-              type="password"
-              id={`${uid}-password`}
+          </Field>
+          <Field label={branding.getText("password", "Password")} error={errors.password} required>
+            <PasswordInput
               name="password"
               value={formData.password}
               onChange={handleInputChange}
               placeholder={branding.getText("passwordPlaceholder", "Enter your password")}
-              className={`${styles.formInput} ${errors.password ? styles.error : ""}`}
               disabled={loading}
               autoComplete="current-password"
-              required
             />
-            {errors.password && <div className={styles.errorText}>{errors.password}</div>}
-          </div>
-
-          {errors.general && <div className={styles.errorMessage}>{errors.general}</div>}
-          {unverifiedEmail ? (
-            <div className={styles.formFooter}>
-              <Button
-                type="button"
-                variant="secondary"
-                fullWidth
-                disabled={resendLoading}
-                onClick={async () => {
-                  try {
-                    setResendLoading(true);
-                    const result = await apiService.resendEmailVerification(unverifiedEmail);
-                    setResendMessage(result.message);
-                  } catch (error) {
-                    setResendMessage(
-                      error instanceof Error ? error.message : "Failed to resend verification email"
-                    );
-                  } finally {
-                    setResendLoading(false);
-                  }
-                }}
-              >
-                {resendLoading ? "Sending..." : "Resend verification email"}
-              </Button>
-            </div>
-          ) : null}
-          {resendMessage ? (
-            <output
-              className={viewStyles.infoAlert}
-              style={{ marginTop: "1rem" }}
-              aria-live="polite"
-            >
-              <span className={viewStyles.infoText}>{resendMessage}</span>
-            </output>
-          ) : null}
-
-          {federationConnection ? (
-            <div style={{ marginTop: "1rem" }}>
-              <Button
-                type="button"
-                variant="secondary"
-                fullWidth
-                disabled={loading || federationLoading}
-                onClick={startFederationLogin}
-              >
-                {federationLoading
-                  ? "Redirecting..."
-                  : `Continue with ${federationConnection.name}`}
-              </Button>
-            </div>
-          ) : null}
-
-          {browserSupportsWebAuthn() ? (
-            <div style={{ marginTop: "1rem" }}>
-              <Button
-                type="button"
-                variant="secondary"
-                fullWidth
-                disabled={loading || passkeyLoading}
-                onClick={handlePasskeyLogin}
-              >
-                {passkeyLoading ? "Checking passkey..." : "Sign in with passkey"}
-              </Button>
-            </div>
-          ) : null}
-
-          <div style={{ marginTop: "1.5rem" }}>
-            <Button type="submit" variant="primary" fullWidth disabled={loading}>
-              {loading ? (
-                <>
-                  <span className={styles.loadingSpinner} />
-                  {branding.getText("signingIn", "Signing in...")}
-                </>
-              ) : (
-                branding.getText("signin", "Continue")
-              )}
-            </Button>
-          </div>
+          </Field>
           {showForgotPasswordLink ? (
-            <div className={styles.inlineAction}>
-              <Link className={styles.linkButton} to="/forgot-password">
-                {branding.getText("forgotPassword", "Forgot your password?")}
-              </Link>
+            <div>
+              <Button variant="link" asChild>
+                <Link to="/forgot-password">
+                  {branding.getText("forgotPassword", "Forgot your password?")}
+                </Link>
+              </Button>
             </div>
           ) : null}
-        </form>
-      ) : null}
-
-      {window.__APP_CONFIG__?.features?.selfRegistrationEnabled &&
-      !clientCheckLoading &&
-      !clientCheckError ? (
-        <div className={styles.formFooter}>
-          <p>
-            {branding.getText("noAccount", "Don't have an account?")}{" "}
-            <button
-              type="button"
-              className={styles.linkButton}
-              onClick={onSwitchToRegister}
+          <Button type="submit" fullWidth loading={loading}>
+            {loading
+              ? branding.getText("signingIn", "Signing in...")
+              : branding.getText("signin", "Sign in")}
+          </Button>
+          {federationConnection || browserSupportsWebAuthn() ? <Divider>or</Divider> : null}
+          {federationConnection ? (
+            <Button
+              variant="secondary"
+              fullWidth
               disabled={loading}
+              loading={federationLoading}
+              onClick={startFederationLogin}
             >
-              {branding.getText("signup", "Sign up")}
-            </button>
-          </p>
-        </div>
+              {federationLoading ? "Redirecting..." : `Continue with ${federationConnection.name}`}
+            </Button>
+          ) : null}
+          {browserSupportsWebAuthn() ? (
+            <Button
+              variant="secondary"
+              fullWidth
+              icon={<KeyRound aria-hidden="true" />}
+              disabled={loading}
+              loading={passkeyLoading}
+              onClick={handlePasskeyLogin}
+            >
+              {passkeyLoading ? "Checking passkey..." : "Sign in with passkey"}
+            </Button>
+          ) : null}
+        </Form>
       ) : null}
-    </div>
+    </AuthFrame>
   );
 }

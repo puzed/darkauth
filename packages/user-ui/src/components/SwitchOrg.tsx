@@ -1,7 +1,8 @@
+import { Alert, Button, EmptyState, Identity, LoadingState, RadioCards } from "@DarkAuth/ui";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import apiService, { type UserOrganization } from "../services/api";
-import Button from "./Button";
+import AuthFrame from "./AuthFrame";
 
 interface SwitchOrgProps {
   sessionData: { sub: string; name?: string; email?: string; organizationId?: string };
@@ -111,98 +112,47 @@ export default function SwitchOrg({ sessionData, onOrganizationChanged }: Switch
   };
 
   return (
-    <div className="authorize-container switch-org-container">
-      <div className="authorize-card da-container">
-        <div className="authorize-header">
-          <div className="authorize-app">
-            <div className="authorize-app-icon">O</div>
-            <div className="authorize-app-text">
-              <h2 className="authorize-title da-auth-title">Switch organization</h2>
-              <p className="authorize-description">
-                Choose the active organization connected apps should use for this session.
-              </p>
-            </div>
-          </div>
-          <div className="authorize-account">
-            <div className="authorize-avatar">
-              {(sessionData.name || sessionData.email || "A").slice(0, 1).toUpperCase()}
-            </div>
-            <div className="authorize-account-text">
-              <p className="authorize-account-label">Signed in as</p>
-              <p className="authorize-account-name">{sessionData.name || sessionData.email}</p>
-              {sessionData.email && sessionData.name && (
-                <p className="authorize-account-email">{sessionData.email}</p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="authorize-organizations">
-          <h3>Organizations</h3>
-          {loading ? (
-            <p className="authorize-empty">Loading organizations...</p>
-          ) : activeOrganizations.length === 0 ? (
-            <p className="authorize-empty">
-              Your account is not a member of any active organization.
-            </p>
-          ) : (
-            <fieldset className="authorize-organization-fieldset">
-              <legend>Select the organization to make active for connected apps.</legend>
-              <div className="authorize-organization-list">
-                {activeOrganizations.map((organization) => {
-                  const selected = selectedOrganizationId === organization.organizationId;
-                  return (
-                    <label
-                      className="authorize-organization-option"
-                      data-selected={selected ? "true" : undefined}
-                      key={organization.organizationId}
-                    >
-                      <input
-                        type="radio"
-                        name="organization_id"
-                        value={organization.organizationId}
-                        checked={selected}
-                        onChange={() => setSelectedOrganizationId(organization.organizationId)}
-                      />
-                      <span className="authorize-organization-option-text">
-                        <span className="authorize-scope-name">{organization.name}</span>
-                        <span className="authorize-scope-description">
-                          {organization.slug
-                            ? `Connected apps will use ${organization.slug}`
-                            : "Connected apps will use this organization"}
-                        </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-          )}
-        </div>
-
-        {error && <div className="error-message da-error-message">{error}</div>}
-
-        <div className="actions da-authorize-actions">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => navigate("/apps")}
-            disabled={submitting}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            variant="success"
-            onClick={handleSubmit}
-            disabled={
-              loading || submitting || activeOrganizations.length === 0 || !selectedOrganizationId
-            }
-          >
-            {submitting ? "Switching..." : "Switch organization"}
-          </Button>
-        </div>
-      </div>
-    </div>
+    <AuthFrame
+      wide
+      title="Switch organization"
+      description="Choose the active organization connected apps should use for this session."
+    >
+      <Identity
+        label="Signed in as"
+        name={sessionData.name || sessionData.email || "Account"}
+        detail={sessionData.name ? sessionData.email : undefined}
+      />
+      {loading ? (
+        <LoadingState label="Loading organizations" />
+      ) : activeOrganizations.length === 0 ? (
+        <EmptyState title="No active organizations">
+          Your account is not a member of any active organization.
+        </EmptyState>
+      ) : (
+        <RadioCards
+          label="Organizations"
+          name="organization_id"
+          value={selectedOrganizationId}
+          onValueChange={setSelectedOrganizationId}
+          options={activeOrganizations.map((organization) => ({
+            value: organization.organizationId,
+            label: organization.name,
+            hint: organization.slug,
+          }))}
+        />
+      )}
+      {error && <Alert tone="danger">{error}</Alert>}
+      <Button
+        fullWidth
+        onClick={handleSubmit}
+        loading={submitting}
+        disabled={loading || activeOrganizations.length === 0 || !selectedOrganizationId}
+      >
+        {submitting ? "Switching..." : "Switch organization"}
+      </Button>
+      <Button variant="secondary" fullWidth onClick={() => navigate("/apps")} disabled={submitting}>
+        Cancel
+      </Button>
+    </AuthFrame>
   );
 }

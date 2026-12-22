@@ -1,0 +1,24 @@
+.panel {
+  max-width: 26rem;
+}
+
+.stack {
+  display: grid;
+  gap: var(--da-space-5);
+}
+
+.heading {
+  font-size: var(--da-font-base);
+  font-weight: var(--da-font-weight-bold);
+}
+
+.text {
+  color: var(--da-color-text-muted);
+  font-size: var(--da-font-sm);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--da-space-2);
+}

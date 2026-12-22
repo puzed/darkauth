@@ -5,6 +5,7 @@ import { cx } from "../cx";
 import { setThemePreference, useTheme, useThemePreference } from "../theme";
 import { IconButton } from "./Button";
 import { SegmentedControl } from "./Choice";
+import { LoadingState } from "./Feedback";
 import { Menu, type MenuItem } from "./Menu";
 import styles from "./Shell.module.css";
 
@@ -66,7 +67,10 @@ export function AuthShell({
     <main className={cx("da-app", styles.auth)}>
       <div className={cx("da-container", styles.authCard, wide && styles.authWide)}>
         <div className={cx("da-header", styles.authTop)}>
-          <BrandMark brand={brand} />
+          <div className={styles.authBrand}>
+            <BrandMark brand={brand} />
+            {brand.tagline && <span className={styles.tagline}>{brand.tagline}</span>}
+          </div>
           <ThemeToggle />
         </div>
         <div className={styles.authHeading}>
@@ -77,6 +81,37 @@ export function AuthShell({
         {footer && <div className={styles.authFooter}>{footer}</div>}
       </div>
     </main>
+  );
+}
+
+export function LoadingScreen({ label }: { label?: string }) {
+  return (
+    <main className={cx("da-app", styles.auth)}>
+      <LoadingState label={label} />
+    </main>
+  );
+}
+
+export function Identity({
+  label,
+  name,
+  detail,
+}: {
+  label?: string;
+  name: string;
+  detail?: string;
+}) {
+  return (
+    <div className={styles.identity}>
+      <span aria-hidden="true" className={styles.avatar}>
+        {name.trim().charAt(0).toUpperCase() || "?"}
+      </span>
+      <div className={styles.identityText}>
+        {label && <span className={styles.accountDetail}>{label}</span>}
+        <span>{name}</span>
+        {detail && <span className={styles.accountDetail}>{detail}</span>}
+      </div>
+    </div>
   );
 }
 

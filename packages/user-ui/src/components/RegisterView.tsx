@@ -1,4 +1,3 @@
-import AuthViewFrame from "./AuthViewFrame";
 import Register from "./Register";
 
 type SessionData = {
@@ -17,11 +16,9 @@ export default function RegisterView(props?: {
   onRegister?: (session: SessionData) => void;
 }) {
   return (
-    <AuthViewFrame>
-      <Register
-        onRegister={props?.onRegister || (() => {})}
-        onSwitchToLogin={props?.onSwitchToLogin || (() => {})}
-      />
-    </AuthViewFrame>
+    <Register
+      onRegister={props?.onRegister || (() => {})}
+      onSwitchToLogin={props?.onSwitchToLogin || (() => {})}
+    />
   );
 }

@@ -1,15 +1,13 @@
-import { Loader2, Lock, Shield } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { Button, Field, Form, PasswordInput } from "@DarkAuth/ui";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import styles from "@/components/Login.module.css";
-import { Button } from "@/components/ui/button";
+import AuthFrame from "@/components/AuthFrame";
 import { useToast } from "@/hooks/use-toast";
 import adminApiService from "@/services/api";
 import { sha256Base64Url } from "@/services/hash";
 import adminOpaqueService from "@/services/opaque";
 
 export default function ResetPassword() {
-  const passwordId = useId();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [email, setEmail] = useState<string | null>(null);
@@ -85,117 +83,54 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className={styles.container}>
-      <div className={styles.card}>
-        <div className={styles.header}>
-          <div className={styles.brandWrap}>
-            <div className={styles.brand}>
-              <img src="/favicon.svg" alt="DarkAuth" />
-            </div>
-          </div>
-          <div className={styles.title}>
-            {forced ? "Password Reset Required" : "Change Password"}
-          </div>
-          <p className={styles.description}>
-            {forced ? "Set a new password to continue" : "Update your password"}
-          </p>
-        </div>
-
-        <form onSubmit={submit} noValidate>
-          <div className={styles.content}>
-            <div className={styles.formGroup}>
-              <label className={styles.label} htmlFor={passwordId}>
-                New Password
-              </label>
-              <input
-                className={`${styles.input} ${error ? styles.error : ""}`}
-                type="password"
-                id={passwordId}
-                name="password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (error) setError(null);
-                }}
-                placeholder="Enter a new password"
-                disabled={submitting}
-                autoComplete="new-password"
-                required
-              />
-            </div>
-            <div className={styles.formGroup}>
-              <label className={styles.label} htmlFor={`${passwordId}-confirm`}>
-                Confirm Password
-              </label>
-              <input
-                className={`${styles.input} ${error ? styles.error : ""}`}
-                type="password"
-                id={`${passwordId}-confirm`}
-                name="confirmPassword"
-                value={confirm}
-                onChange={(e) => {
-                  setConfirm(e.target.value);
-                  if (error) setError(null);
-                }}
-                placeholder="Re-enter your new password"
-                disabled={submitting}
-                autoComplete="new-password"
-                required
-              />
-              {error && <p className={styles.errorText}>{error}</p>}
-            </div>
-
-            <div
-              className={styles.actions}
-              style={forced ? undefined : { display: "flex", gap: 8 }}
-            >
-              {!forced && (
-                <Button
-                  type="button"
-                  size="lg"
-                  variant="outline"
-                  disabled={submitting}
-                  onClick={() => {
-                    if (window.history.length > 1) navigate(-1);
-                    else navigate("/");
-                  }}
-                  style={{ flex: "0 0 auto" }}
-                >
-                  Cancel
-                </Button>
-              )}
-              <Button
-                type="submit"
-                size="lg"
-                disabled={submitting}
-                style={forced ? { width: "100%" } : { flex: 1, minWidth: 0 }}
-              >
-                {submitting ? (
-                  <>
-                    <Loader2
-                      size={16}
-                      style={{ marginRight: 8, animation: "spin 1s linear infinite" }}
-                    />
-                    Updating...
-                  </>
-                ) : (
-                  <>
-                    <Lock size={16} style={{ marginRight: 8 }} />
-                    Update Password
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-        </form>
-
-        <div className={styles.footer}>
-          <div>
-            <Shield size={16} style={{ marginRight: 6, verticalAlign: "text-bottom" }} />
-            Protected with zero-knowledge OPAQUE authentication
-          </div>
-        </div>
-      </div>
-    </div>
+    <AuthFrame
+      title={forced ? "Password reset required" : "Change password"}
+      description={forced ? "Set a new password to continue" : "Update your password"}
+    >
+      <Form onSubmit={submit}>
+        <Field label="New password" required>
+          <PasswordInput
+            name="password"
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              setError(null);
+            }}
+            placeholder="Enter a new password"
+            disabled={submitting}
+            autoComplete="new-password"
+          />
+        </Field>
+        <Field label="Confirm password" error={error} required>
+          <PasswordInput
+            name="confirmPassword"
+            value={confirm}
+            onChange={(event) => {
+              setConfirm(event.target.value);
+              setError(null);
+            }}
+            placeholder="Enter it again"
+            disabled={submitting}
+            autoComplete="new-password"
+          />
+        </Field>
+        <Button type="submit" fullWidth loading={submitting}>
+          {submitting ? "Updating..." : "Update password"}
+        </Button>
+        {!forced && (
+          <Button
+            variant="secondary"
+            fullWidth
+            disabled={submitting}
+            onClick={() => {
+              if (window.history.length > 1) navigate(-1);
+              else navigate("/");
+            }}
+          >
+            Cancel
+          </Button>
+        )}
+      </Form>
+    </AuthFrame>
   );
 }

@@ -48,3 +48,17 @@ export async function expectAccessible(page: Page, route: AuditedRoute): Promise
     `new accessibility violations on ${route.path}`
   ).toEqual([]);
 }
+
+export async function expectAccessibleInAllModes(page: Page, route: AuditedRoute): Promise<void> {
+  for (const mode of auditModes) {
+    await page.emulateMedia({ colorScheme: mode.colorScheme });
+    await page.setViewportSize({ width: mode.width, height: mode.height });
+    await expect(page.locator('html')).toHaveAttribute('data-da-theme', mode.colorScheme);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    await expectAccessible(page, route);
+    if (process.env.CAPTURE_DIR) {
+      const name = `${route.path.replace(/\W/g, '_')}-${mode.name.replace(' ', '-')}`;
+      await page.screenshot({ path: `${process.env.CAPTURE_DIR}/${name}.png`, fullPage: true });
+    }
+  }
+}

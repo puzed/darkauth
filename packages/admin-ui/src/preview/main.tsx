@@ -1,6 +1,5 @@
 import {
   Authorize,
-  AuthorizePageFrame,
   Dashboard,
   LoginView,
   Profile,
@@ -427,30 +426,28 @@ function PreviewAuthorize() {
   const isZkKey = authorizeVariant === "zk-key";
   const requireOrganizationSelection = authorizeVariant !== "without-orgs" && !isZkKey;
   return (
-    <AuthorizePageFrame>
-      <Authorize
-        sessionData={previewSession}
-        authRequest={{
-          requestId: "req_preview",
-          clientName: isZkKey ? "Example Client 1" : "Gitea",
-          scopes: ["email", "profile", "openid"],
-          hasZk: isZkKey,
-          keyDeliveryVersion: isZkKey ? "v2" : undefined,
-          deliveredKeyKind: isZkKey ? "client_app_key" : undefined,
-          clientKeyScope: requireOrganizationSelection ? "organization" : "account",
-          requireOrganizationSelection,
-          clientId: isZkKey ? "example-client-1" : "gitea",
-          organizationId: "",
-          unlockPolicy: defaultUnlockPolicy,
-        }}
-        previewData={{
-          organizations: authorizeOrganizationsForVariant(),
-          organizationsLoading: false,
-          trustedDeviceCount: 1,
-          hasZkDeliveryScope: isZkKey,
-        }}
-      />
-    </AuthorizePageFrame>
+    <Authorize
+      sessionData={previewSession}
+      authRequest={{
+        requestId: "req_preview",
+        clientName: isZkKey ? "Example Client 1" : "Gitea",
+        scopes: ["email", "profile", "openid"],
+        hasZk: isZkKey,
+        keyDeliveryVersion: isZkKey ? "v2" : undefined,
+        deliveredKeyKind: isZkKey ? "client_app_key" : undefined,
+        clientKeyScope: requireOrganizationSelection ? "organization" : "account",
+        requireOrganizationSelection,
+        clientId: isZkKey ? "example-client-1" : "gitea",
+        organizationId: "",
+        unlockPolicy: defaultUnlockPolicy,
+      }}
+      previewData={{
+        organizations: authorizeOrganizationsForVariant(),
+        organizationsLoading: false,
+        trustedDeviceCount: 1,
+        hasZkDeliveryScope: isZkKey,
+      }}
+    />
   );
 }
 

@@ -1,3 +1,4 @@
+import { LoadingScreen } from "@DarkAuth/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
@@ -129,34 +130,7 @@ const App = () => {
     }
   };
 
-  if (loading) {
-    return (
-      <div
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "hsl(var(--background))",
-        }}
-      >
-        <div style={{ textAlign: "center", color: "#555" }}>
-          <div
-            style={{
-              width: 64,
-              height: 64,
-              border: "4px solid #e2e2e2",
-              borderTopColor: "hsl(var(--primary))",
-              borderRadius: "50%",
-              margin: "0 auto 16px",
-              animation: "spin 1s linear infinite",
-            }}
-          />
-          <p>Loading admin panel...</p>
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <LoadingScreen label="Loading admin panel" />;
 
   if (!adminSession) {
     return (

@@ -412,7 +412,10 @@ function SignIn() {
       description="Sign in to continue"
       footer={
         <>
-          No account? <a href="#sign-in">Sign up</a> or <a href="#foundations">leave this frame</a>
+          No account?{" "}
+          <Button variant="link" asChild>
+            <a href="#foundations">Leave this frame</a>
+          </Button>
         </>
       }
     >

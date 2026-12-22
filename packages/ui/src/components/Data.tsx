@@ -235,6 +235,40 @@ export function DetailList({ items }: { items: Array<{ label: string; value: Rea
   );
 }
 
+export function ItemList({
+  label,
+  items,
+}: {
+  label?: string;
+  items: Array<{
+    key: string;
+    icon?: ReactNode;
+    title: ReactNode;
+    description?: ReactNode;
+    action?: ReactNode;
+    className?: string;
+  }>;
+}) {
+  return (
+    <ul aria-label={label} className={styles.items}>
+      {items.map((item) => (
+        <li key={item.key} className={item.className}>
+          {item.icon && (
+            <span aria-hidden="true" className={styles.itemIcon}>
+              {item.icon}
+            </span>
+          )}
+          <div className={styles.itemText}>
+            <span className={styles.itemTitle}>{item.title}</span>
+            {item.description && <span className={styles.itemDescription}>{item.description}</span>}
+          </div>
+          {item.action && <div className={styles.itemAction}>{item.action}</div>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function Copyable({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);

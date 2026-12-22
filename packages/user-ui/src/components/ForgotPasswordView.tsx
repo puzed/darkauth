@@ -1,15 +1,13 @@
-import { useId, useState } from "react";
+import { Alert, Button, Field, Form, Input } from "@DarkAuth/ui";
+import { useState } from "react";
 import { Link } from "react-router";
 import { useBranding } from "../hooks/useBranding";
 import apiService from "../services/api";
-import AuthViewFrame from "./AuthViewFrame";
-import viewStyles from "./LoginView.module.css";
-import styles from "./Register.module.css";
+import AuthFrame from "./AuthFrame";
 
 const genericMessage = "If an account exists, we sent reset instructions.";
 
 export default function ForgotPasswordView() {
-  const uid = useId();
   const branding = useBranding();
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -38,69 +36,52 @@ export default function ForgotPasswordView() {
     }
   };
 
+  const title = branding.getText("forgotPassword", "Forgot your password?");
+
+  if (sent) {
+    return (
+      <AuthFrame title={title}>
+        <Alert tone="success" title="Check your email">
+          {genericMessage}
+        </Alert>
+        <Button variant="secondary" fullWidth asChild>
+          <Link to="/login">Back to sign in</Link>
+        </Button>
+      </AuthFrame>
+    );
+  }
+
   return (
-    <AuthViewFrame>
-      <div className={styles.authContainer}>
-        <h2 className={styles.formTitle}>
-          {branding.getText("forgotPassword", "Forgot your password?")}
-        </h2>
-        {sent ? (
-          <>
-            <output className={viewStyles.successAlert} aria-live="polite">
-              <span className={viewStyles.successTitle}>Check your email</span>
-              <span className={viewStyles.successText}>{genericMessage}</span>
-            </output>
-            <div className={styles.stageActions}>
-              <Link className={styles.linkButton} to="/login">
-                Back to sign in
-              </Link>
-            </div>
-          </>
-        ) : (
-          <form className={styles.form} onSubmit={submit} noValidate>
-            <div className={styles.formGroup}>
-              <label className={styles.formLabel} htmlFor={`${uid}-email`}>
-                {branding.getText("email", "Email")}
-              </label>
-              <input
-                type="email"
-                id={`${uid}-email`}
-                value={email}
-                onChange={(event) => {
-                  setEmail(event.target.value);
-                  setError(null);
-                }}
-                placeholder={branding.getText("emailPlaceholder", "Enter your email")}
-                className={`${styles.formInput} ${error ? styles.error : ""}`}
-                disabled={loading}
-                autoComplete="email"
-                required
-              />
-              {error ? <div className={styles.errorText}>{error}</div> : null}
-            </div>
-            <button type="submit" className={styles.primaryButton} disabled={loading}>
-              {loading ? (
-                <>
-                  <span className={styles.loadingSpinner} />
-                  Sending...
-                </>
-              ) : (
-                "Send reset instructions"
-              )}
-            </button>
-          </form>
-        )}
-        {!sent ? (
-          <div className={styles.formFooter}>
-            <p>
-              Remember your password?{" "}
-              <Link className={styles.linkButton} to="/login">
-                {branding.getText("signin", "Continue")}
-              </Link>
-            </p>
-          </div>
-        ) : null}
-      </div>
-    </AuthViewFrame>
+    <AuthFrame
+      title={title}
+      description="Enter your email and we will send you a link to reset it."
+      footer={
+        <>
+          Remember your password?{" "}
+          <Button variant="link" asChild>
+            <Link to="/login">{branding.getText("signin", "Sign in")}</Link>
+          </Button>
+        </>
+      }
+    >
+      <Form onSubmit={submit}>
+        <Field label={branding.getText("email", "Email")} error={error} required>
+          <Input
+            type="email"
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setError(null);
+            }}
+            placeholder={branding.getText("emailPlaceholder", "Enter your email")}
+            disabled={loading}
+            autoComplete="email"
+          />
+        </Field>
+        <Button type="submit" fullWidth loading={loading}>
+          {loading ? "Sending..." : "Send reset instructions"}
+        </Button>
+      </Form>
+    </AuthFrame>
   );
 }

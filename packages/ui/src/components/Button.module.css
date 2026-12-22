@@ -79,6 +79,22 @@
   background: color-mix(in srgb, var(--da-color-danger) 88%, var(--da-color-text));
 }
 
+.button.link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  color: var(--da-color-link);
+  font-size: inherit;
+  text-align: inherit;
+}
+
+.link:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .icon {
   width: var(--da-control-standard);
   padding: 0;

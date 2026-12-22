@@ -1,12 +1,19 @@
-import { Loader2 } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Field,
+  FieldGrid,
+  Form,
+  Input,
+  LoadingScreen,
+  LoadingState,
+  PasswordInput,
+  RadioCards,
+} from "@DarkAuth/ui";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { FormGrid, FormField as GridField } from "@/components/layout/form-grid";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-// no toast; we'll show a persistent banner on login screen instead
+import AuthFrame from "@/components/AuthFrame";
 import adminOpaqueService, { type AdminOpaqueRegistrationState } from "@/services/opaque";
 import styles from "./Install.module.css";
 
@@ -27,7 +34,6 @@ interface InstallEmailData {
 }
 
 export default function Install() {
-  const uid = useId();
   const [stage, setStage] = useState<"checking" | "form" | "installing" | "restarting" | "error">(
     "checking"
   );
@@ -97,13 +103,13 @@ export default function Install() {
   }, [check]);
 
   const onChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value, type, checked } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: type === "checkbox" ? checked : value }));
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const onEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value, type, checked } = e.target;
-    setEmailData((prev) => ({ ...prev, [name]: type === "checkbox" ? checked : value }));
+    const { name, value } = e.target;
+    setEmailData((prev) => ({ ...prev, [name]: value }));
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -178,35 +184,29 @@ export default function Install() {
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
 
-      // Store success flag
       try {
         localStorage.setItem("da_install_success", "1");
       } catch {}
 
-      // Show success message and handle server restart
       if (data.serverWillRestart) {
         setStage("restarting");
 
-        // Wait a bit then start polling for server to come back online
         setTimeout(() => {
           const checkServer = async () => {
             try {
               const healthRes = await fetch("/api/health", { method: "HEAD" });
               if (healthRes.ok) {
-                // Server is back online
                 await new Promise((r) => setTimeout(r, 1000));
                 navigate("/");
               } else {
-                // Keep checking
                 setTimeout(checkServer, 1000);
               }
             } catch {
-              // Server not ready yet, keep checking
               setTimeout(checkServer, 1000);
             }
           };
           checkServer();
-        }, 3000); // Wait 3 seconds before starting to check
+        }, 3000);
       } else {
         navigate("/");
       }
@@ -221,296 +221,175 @@ export default function Install() {
     }
   };
 
-  if (stage === "checking") {
-    return (
-      <div className={styles.centerWrap}>
-        <div>Checking installation status…</div>
-      </div>
-    );
-  }
+  if (stage === "checking") return <LoadingScreen label="Checking installation status" />;
 
   if (stage === "restarting") {
     return (
-      <div className={styles.centerWrap}>
-        <div className={styles.restartWrap}>
-          <div className={styles.success}>Installed successfully</div>
-          <div className={styles.restartLine}>
-            <Loader2 size={18} style={{ animation: "spin 1s linear infinite" }} />
-            <span>Server is restarting with new configuration...</span>
-          </div>
-          <p className={styles.help}>You will be redirected automatically.</p>
-        </div>
-      </div>
+      <AuthFrame title="Installed successfully">
+        <LoadingState label="Server is restarting" />
+        <Alert>The server is restarting. You will be redirected automatically.</Alert>
+      </AuthFrame>
     );
   }
 
   if (stage === "error") {
     return (
-      <div className={styles.container}>
-        <div className={styles.inner}>
-          <div className={styles.header}>
-            <h1>Install Link Invalid</h1>
-            <p>
-              The one-time install token is missing, invalid, or expired. Use the link printed in
-              the server console and try again.
-            </p>
-          </div>
-        </div>
-      </div>
+      <AuthFrame title="Install link invalid">
+        <Alert tone="danger">{error || "The install link could not be checked."}</Alert>
+        <p>Use the link printed in the server console and try again.</p>
+      </AuthFrame>
     );
   }
 
   return (
-    <div className={styles.container}>
-      <div className={styles.inner}>
-        <div className={styles.header}>
-          <div className={styles.logoContainer}>
-            <img src="/favicon.svg" alt="DarkAuth" className={styles.logo} />
-          </div>
-          <h1 className={styles.title}>DarkAuth Installation</h1>
-          <p className={styles.subtitle}>Complete the setup to initialize your DarkAuth server</p>
-        </div>
-
-        <form onSubmit={submit} className={styles.form}>
-          {error && (
-            <div className={styles.errorBanner}>
-              <div className={styles.errorIcon}>⚠️</div>
-              <div className={styles.errorMessage}>{error}</div>
-            </div>
+    <AuthFrame wide title="Install DarkAuth" description="Complete the setup to start your server.">
+      <Form onSubmit={submit}>
+        <fieldset className={styles.group}>
+          <legend>Admin user</legend>
+          <Field label="Name" required>
+            <Input
+              name="adminName"
+              value={formData.adminName}
+              onChange={onChange}
+              disabled={loading}
+              placeholder="Your full name"
+              autoComplete="section-admin name"
+            />
+          </Field>
+          <Field label="Email" required>
+            <Input
+              name="adminEmail"
+              value={formData.adminEmail}
+              onChange={onChange}
+              disabled={loading}
+              type="email"
+              placeholder="admin@yourcompany.com"
+              autoComplete="section-admin username"
+            />
+          </Field>
+          <Field label="Password" required>
+            <PasswordInput
+              name="adminPassword"
+              value={formData.adminPassword}
+              onChange={onChange}
+              disabled={loading}
+              placeholder="Choose a strong password"
+              autoComplete="section-admin new-password"
+            />
+          </Field>
+        </fieldset>
+        <fieldset className={styles.group}>
+          <legend>Database</legend>
+          <RadioCards
+            label="Storage engine"
+            name="dbMode"
+            value={dbMode}
+            onValueChange={setDbMode}
+            options={[
+              {
+                value: "remote",
+                label: "Remote Postgres",
+                hint: "External PostgreSQL instance",
+                disabled: loading,
+              },
+              {
+                value: "pglite",
+                label: "Embedded PGLite",
+                hint: "Local file-based storage",
+                disabled: loading,
+              },
+            ]}
+          />
+          {dbMode === "remote" ? (
+            <Field label="Postgres URI" required>
+              <Input
+                value={postgresUri}
+                onChange={(event) => setPostgresUri(event.target.value)}
+                placeholder="postgresql://user:pass@host:5432/dbname"
+                disabled={loading}
+              />
+            </Field>
+          ) : (
+            <Field label="PGLite directory">
+              <Input
+                value={pgliteDir}
+                onChange={(event) => setPgliteDir(event.target.value)}
+                placeholder="./data/pglite"
+                disabled={loading}
+              />
+            </Field>
           )}
-
-          <div className={styles.gridContainer}>
-            <div className={styles.mainColumn}>
-              <Card className={styles.sectionCard}>
-                <CardHeader>
-                  <CardTitle>Admin User</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <FormGrid columns={1}>
-                    <GridField label={<Label htmlFor={`${uid}-name`}>Admin Name</Label>}>
-                      <Input
-                        id={`${uid}-name`}
-                        name="adminName"
-                        value={formData.adminName}
-                        onChange={onChange}
-                        placeholder="Your full name"
-                        autoComplete="section-admin name"
-                        disabled={loading}
-                        required
-                      />
-                    </GridField>
-                    <GridField label={<Label htmlFor={`${uid}-email`}>Admin Email</Label>}>
-                      <Input
-                        id={`${uid}-email`}
-                        name="adminEmail"
-                        type="email"
-                        value={formData.adminEmail}
-                        onChange={onChange}
-                        placeholder="admin@yourcompany.com"
-                        autoComplete="section-admin username"
-                        disabled={loading}
-                        required
-                      />
-                    </GridField>
-                    <GridField label={<Label htmlFor={`${uid}-pass`}>Admin Password</Label>}>
-                      <Input
-                        id={`${uid}-pass`}
-                        name="adminPassword"
-                        type="password"
-                        value={formData.adminPassword}
-                        onChange={onChange}
-                        placeholder="Choose a strong password"
-                        autoComplete="section-admin new-password"
-                        minLength={8}
-                        disabled={loading}
-                        required
-                      />
-                    </GridField>
-                  </FormGrid>
-                </CardContent>
-              </Card>
-
-              <Card className={styles.sectionCard}>
-                <CardHeader>
-                  <CardTitle>Database Configuration</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <FormGrid columns={1}>
-                    <GridField label={<Label>Storage Engine</Label>}>
-                      <div className={styles.radioGroup}>
-                        <label
-                          className={
-                            dbMode === "remote" ? styles.radioLabelActive : styles.radioLabel
-                          }
-                        >
-                          <input
-                            type="radio"
-                            name="dbMode"
-                            checked={dbMode === "remote"}
-                            onChange={() => setDbMode("remote")}
-                            className={styles.radioInput}
-                          />
-                          <div className={styles.radioContent}>
-                            <div className={styles.radioTitle}>Remote Postgres</div>
-                            <div className={styles.radioDesc}>External PostgreSQL instance</div>
-                          </div>
-                        </label>
-                        <label
-                          className={
-                            dbMode === "pglite" ? styles.radioLabelActive : styles.radioLabel
-                          }
-                        >
-                          <input
-                            type="radio"
-                            name="dbMode"
-                            checked={dbMode === "pglite"}
-                            onChange={() => setDbMode("pglite")}
-                            className={styles.radioInput}
-                          />
-                          <div className={styles.radioContent}>
-                            <div className={styles.radioTitle}>Embedded PGLite</div>
-                            <div className={styles.radioDesc}>Local file-based storage</div>
-                          </div>
-                        </label>
-                      </div>
-                    </GridField>
-                    {dbMode === "remote" && (
-                      <GridField label={<Label htmlFor={`${uid}-pg`}>Postgres URI</Label>}>
-                        <Input
-                          id={`${uid}-pg`}
-                          value={postgresUri}
-                          onChange={(e) => setPostgresUri(e.target.value)}
-                          placeholder="postgresql://user:pass@host:5432/dbname"
-                          disabled={loading}
-                        />
-                      </GridField>
-                    )}
-                    {dbMode === "pglite" && (
-                      <GridField label={<Label htmlFor={`${uid}-pglite`}>PGLite Directory</Label>}>
-                        <Input
-                          id={`${uid}-pglite`}
-                          value={pgliteDir}
-                          onChange={(e) => setPgliteDir(e.target.value)}
-                          placeholder="./data/pglite"
-                          disabled={loading}
-                        />
-                      </GridField>
-                    )}
-                  </FormGrid>
-                </CardContent>
-              </Card>
-            </div>
-
-            <div className={styles.sideColumn}>
-              <Card className={styles.sectionCard}>
-                <CardHeader>
-                  <CardTitle>Email (SMTP)</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <FormGrid columns={1}>
-                    <GridField label={<Label htmlFor={`${uid}-email-from`}>From Address</Label>}>
-                      <Input
-                        id={`${uid}-email-from`}
-                        name="from"
-                        value={emailData.from}
-                        onChange={onEmailChange}
-                        placeholder="no-reply@example.com"
-                        autoComplete="section-smtp email"
-                        disabled={loading}
-                      />
-                    </GridField>
-                    <GridField label={<Label htmlFor={`${uid}-smtp-host`}>SMTP Host</Label>}>
-                      <Input
-                        id={`${uid}-smtp-host`}
-                        name="smtpHost"
-                        value={emailData.smtpHost}
-                        onChange={onEmailChange}
-                        placeholder="smtp.example.com"
-                        autoComplete="off"
-                        disabled={loading}
-                      />
-                    </GridField>
-                    <GridField label={<Label htmlFor={`${uid}-smtp-port`}>Port</Label>}>
-                      <Input
-                        id={`${uid}-smtp-port`}
-                        name="smtpPort"
-                        value={emailData.smtpPort}
-                        onChange={onEmailChange}
-                        placeholder="587"
-                        autoComplete="off"
-                        disabled={loading}
-                      />
-                    </GridField>
-                    <GridField label={<Label htmlFor={`${uid}-smtp-user`}>User</Label>}>
-                      <Input
-                        id={`${uid}-smtp-user`}
-                        name="smtpUser"
-                        value={emailData.smtpUser}
-                        onChange={onEmailChange}
-                        placeholder="smtp-user"
-                        autoComplete="section-smtp username"
-                        disabled={loading}
-                      />
-                    </GridField>
-                    <GridField label={<Label htmlFor={`${uid}-smtp-password`}>Password</Label>}>
-                      <Input
-                        id={`${uid}-smtp-password`}
-                        name="smtpPassword"
-                        type="password"
-                        value={emailData.smtpPassword}
-                        onChange={onEmailChange}
-                        placeholder="SMTP password"
-                        autoComplete="section-smtp current-password"
-                        disabled={loading}
-                      />
-                    </GridField>
-                  </FormGrid>
-                </CardContent>
-              </Card>
-
-              <Card className={styles.sectionCard}>
-                <CardHeader>
-                  <CardTitle>Features</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className={styles.checkboxField}>
-                    <label className={styles.checkboxLabel}>
-                      <input
-                        id={`${uid}-self-registration`}
-                        name="selfRegistrationEnabled"
-                        type="checkbox"
-                        checked={formData.selfRegistrationEnabled}
-                        onChange={onChange}
-                        disabled={loading}
-                        className={styles.checkboxInput}
-                      />
-                      <div className={styles.checkboxContent}>
-                        <div className={styles.checkboxTitle}>Self-registration</div>
-                        <div className={styles.checkboxDesc}>
-                          Allow users to sign up on login page
-                        </div>
-                      </div>
-                    </label>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          </div>
-
-          <div className={styles.formActions}>
-            <Button size="lg" disabled={loading} className={styles.submitButton}>
-              {loading ? (
-                <>
-                  <Loader2 size={18} className={styles.spinner} />
-                  <span>Installing…</span>
-                </>
-              ) : (
-                "Complete Installation"
-              )}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </fieldset>
+        <fieldset className={styles.group}>
+          <legend>Email (optional)</legend>
+          <Field label="From address">
+            <Input
+              name="from"
+              value={emailData.from}
+              onChange={onEmailChange}
+              disabled={loading}
+              placeholder="no-reply@example.com"
+              autoComplete="section-smtp email"
+            />
+          </Field>
+          <FieldGrid>
+            <Field label="SMTP host">
+              <Input
+                name="smtpHost"
+                value={emailData.smtpHost}
+                onChange={onEmailChange}
+                disabled={loading}
+                placeholder="smtp.example.com"
+                autoComplete="off"
+              />
+            </Field>
+            <Field label="Port">
+              <Input
+                name="smtpPort"
+                value={emailData.smtpPort}
+                onChange={onEmailChange}
+                disabled={loading}
+                inputMode="numeric"
+                placeholder="587"
+                autoComplete="off"
+              />
+            </Field>
+            <Field label="SMTP user">
+              <Input
+                name="smtpUser"
+                value={emailData.smtpUser}
+                onChange={onEmailChange}
+                disabled={loading}
+                placeholder="smtp-user"
+                autoComplete="section-smtp username"
+              />
+            </Field>
+            <Field label="SMTP password">
+              <PasswordInput
+                name="smtpPassword"
+                value={emailData.smtpPassword}
+                onChange={onEmailChange}
+                disabled={loading}
+                placeholder="SMTP password"
+                autoComplete="section-smtp current-password"
+              />
+            </Field>
+          </FieldGrid>
+        </fieldset>
+        <Checkbox
+          label="Self-registration"
+          hint="Allow people to sign up from the login page"
+          checked={formData.selfRegistrationEnabled}
+          onCheckedChange={(checked) =>
+            setFormData((prev) => ({ ...prev, selfRegistrationEnabled: checked }))
+          }
+          disabled={loading}
+        />
+        {error && <Alert tone="danger">{error}</Alert>}
+        <Button type="submit" fullWidth loading={loading}>
+          {loading ? "Installing..." : "Complete installation"}
+        </Button>
+      </Form>
+    </AuthFrame>
   );
 }

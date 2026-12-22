@@ -299,7 +299,7 @@ export async function openDemoDashboard(
       .catch(() => undefined),
   ]);
   if (await recoveryHeading.isVisible().catch(() => false)) {
-    const unlockPanel = demoPage.locator('.authorize-recovery').filter({ hasText: /Unlock encrypt(?:ed|ion)/ }).first();
+    const unlockPanel = demoPage.getByRole('region', { name: 'Unlock encrypted app access' });
     await unlockPanel.getByRole('textbox', { name: 'Password' }).fill(user.password);
     await unlockPanel.getByRole('button', { name: 'Continue' }).click();
   }

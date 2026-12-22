@@ -1,4 +1,16 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  Alert,
+  Button,
+  cx,
+  Field,
+  Identity,
+  ItemList,
+  LoadingState,
+  PasswordInput,
+  RadioCards,
+} from "@DarkAuth/ui";
+import { Building2, Check, KeyRound, Mail, User } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useBranding } from "../hooks/useBranding";
 import apiService, { type DeviceApprovalResponse, type UserOrganization } from "../services/api";
 import cryptoService, { fromBase64Url, sha256Base64Url, toBase64Url } from "../services/crypto";
@@ -20,13 +32,13 @@ import {
   getPasskeyPrfResult,
   serializeAuthenticationResponse,
 } from "../services/webauthn";
-import Button from "./Button";
+import AuthFrame from "./AuthFrame";
+import styles from "./Authorize.module.css";
 import { unlockArkWithExportKey } from "./KeyUnlockPanel";
 
 interface ScopeInfo {
   scope: string;
   description: string;
-  icon: string;
   textKey?: string;
 }
 
@@ -34,25 +46,21 @@ const SCOPE_DESCRIPTIONS: Record<string, ScopeInfo> = {
   openid: {
     scope: "openid",
     description: "Authenticate you",
-    icon: "ID",
     textKey: "scopeOpenid",
   },
   profile: {
     scope: "profile",
     description: "Access your profile information",
-    icon: "P",
     textKey: "scopeProfile",
   },
   email: {
     scope: "email",
     description: "Access your email address",
-    icon: "@",
     textKey: "scopeEmail",
   },
   offline_access: {
     scope: "offline_access",
     description: "Maintain access when you are offline",
-    icon: "O",
     textKey: "scopeOffline",
   },
 };
@@ -94,6 +102,11 @@ interface AuthorizeProps {
     hasZkDeliveryScope?: boolean;
   };
 }
+
+const scopeIcons: Record<string, ReactNode> = {
+  profile: <User />,
+  email: <Mail />,
+};
 
 export default function Authorize({
   authRequest,
@@ -137,8 +150,9 @@ export default function Authorize({
     publicKey: CryptoKey;
     privateKey: CryptoKey;
   } | null>(null);
-  const currentPasswordId = useId();
-  const recoverySecretId = useId();
+  const permissionsId = useId();
+  const approvalId = useId();
+  const unlockId = useId();
   const appName = authRequest.clientName || "Application";
   const explicitOrganizationId = authRequest.organizationId || "";
   const sessionOrganizationId = sessionData.organizationId || "";
@@ -372,7 +386,6 @@ export default function Authorize({
     return {
       scope,
       description: customDescription || `Access your ${scope} information`,
-      icon: "K",
     };
   };
 
@@ -1060,317 +1073,244 @@ export default function Authorize({
 
   if (autoFinalizing) {
     return (
-      <div className="authorize-container da-authorize-container">
-        <div className="authorize-card da-container">
-          <div className="loading-container">
-            <div className="loading-spinner" />
-            <p>Returning to {appName}...</p>
-          </div>
-        </div>
-      </div>
+      <AuthFrame title={`Returning to ${appName}...`}>
+        <LoadingState label={`Returning to ${appName}`} />
+      </AuthFrame>
     );
   }
 
+  const unlockActions = {
+    password: unlockWithCurrentPassword,
+    passkey: unlockWithPasskey,
+    trusted_device: unlockWithTrustedDevice,
+    recovery: unlockWithRecoveryKey,
+    new_key: generateNewKeys,
+  };
+  const unlockMethodAllowed = isUnlockMethodAllowed(unlockPolicy, unlockMethod);
+
   return (
-    <div className="authorize-container da-authorize-container">
-      <div className="authorize-card da-container">
-        <div className="authorize-header">
-          <div className="authorize-app">
-            <div className="authorize-app-icon">{appName.slice(0, 1).toUpperCase()}</div>
-            <div className="authorize-app-text">
-              <h2 className="authorize-title da-auth-title">{authorizeTitle}</h2>
-              <p className="authorize-description">{authorizeDescription}</p>
-            </div>
-          </div>
-          <div className="authorize-account">
-            <div className="authorize-avatar">
-              {(sessionData.name || sessionData.email || "A").slice(0, 1).toUpperCase()}
-            </div>
-            <div className="authorize-account-text">
-              <p className="authorize-account-label">{signedInAs}</p>
-              <p className="authorize-account-name">{sessionData.name || sessionData.email}</p>
-              {sessionData.email && sessionData.name && (
-                <p className="authorize-account-email">{sessionData.email}</p>
-              )}
-            </div>
-          </div>
-        </div>
+    <AuthFrame
+      wide
+      title={authorizeTitle}
+      description={authorizeDescription}
+      footer={`By continuing, you allow ${authRequest.clientName} to access the requested information. You can revoke this access later.`}
+    >
+      <Identity
+        label={signedInAs}
+        name={sessionData.name || sessionData.email || "Account"}
+        detail={sessionData.name ? sessionData.email : undefined}
+      />
 
-        {requireOrganizationSelection && (
-          <div className="authorize-organizations">
-            <h3>Organization</h3>
-            {organizationsLoading ? (
-              <p className="authorize-empty">Loading organizations...</p>
-            ) : noActiveOrganizations ? (
-              <p className="authorize-empty">
-                Your account is not a member of any active organization.
-              </p>
-            ) : showOrganizationSummary ? (
-              <div className="authorize-organization-summary">
-                <span className="authorize-scope-icon">O</span>
-                <div className="authorize-scope-text">
-                  <span className="authorize-scope-name">
-                    {selectedOrganization?.name || "Selected organization"}
-                  </span>
-                  <span className="authorize-scope-description">
-                    {selectedOrganizationLocked
-                      ? `${appName} requested this organization for sign-in.`
-                      : "This organization will be used for this sign-in."}
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <fieldset className="authorize-organization-fieldset">
-                <legend>Choose which organization to use for this sign-in.</legend>
-                <div className="authorize-organization-list">
-                  {activeOrganizations.map((organization) => {
-                    const roles = organization.roles
-                      ?.map((role) => role.name || role.key)
-                      .filter((role): role is string => !!role);
-                    const selected = selectedOrganizationId === organization.organizationId;
-                    return (
-                      <label
-                        className="authorize-organization-option"
-                        data-selected={selected ? "true" : undefined}
-                        key={organization.organizationId}
-                      >
-                        <input
-                          type="radio"
-                          name="organization_id"
-                          value={organization.organizationId}
-                          checked={selected}
-                          onChange={() => setSelectedOrganizationId(organization.organizationId)}
-                        />
-                        <span className="authorize-organization-option-text">
-                          <span className="authorize-scope-name">{organization.name}</span>
-                          <span className="authorize-scope-description">
-                            {roles && roles.length > 0
-                              ? roles.join(", ")
-                              : organization.slug
-                                ? `Organization: ${organization.slug}`
-                                : "Active organization"}
-                          </span>
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </fieldset>
-            )}
-          </div>
+      {requireOrganizationSelection &&
+        (organizationsLoading ? (
+          <LoadingState label="Loading organizations" />
+        ) : noActiveOrganizations ? (
+          <Alert tone="warning">Your account is not a member of any active organization.</Alert>
+        ) : showOrganizationSummary ? (
+          <section aria-label="Organization">
+            <ItemList
+              items={[
+                {
+                  key: "organization",
+                  icon: <Building2 />,
+                  title: selectedOrganization?.name || "Selected organization",
+                  description: selectedOrganizationLocked
+                    ? `${appName} requested this organization for sign-in.`
+                    : "This organization will be used for this sign-in.",
+                },
+              ]}
+            />
+          </section>
+        ) : (
+          <RadioCards
+            label="Organization"
+            hint="Choose which organization to use for this sign-in."
+            name="organization_id"
+            value={selectedOrganizationId}
+            onValueChange={setSelectedOrganizationId}
+            options={activeOrganizations.map((organization) => {
+              const roles = organization.roles
+                ?.map((role) => role.name || role.key)
+                .filter((role): role is string => !!role);
+              return {
+                value: organization.organizationId,
+                label: organization.name,
+                hint: roles && roles.length > 0 ? roles.join(", ") : organization.slug,
+              };
+            })}
+          />
+        ))}
+
+      <section className="da-authorize-scopes" aria-labelledby={permissionsId}>
+        <h2 id={permissionsId} className={styles.heading}>
+          Permissions
+        </h2>
+        {authRequest.scopes.length === 0 && !hasZkDeliveryScope ? (
+          <p className={styles.text}>No additional permissions requested.</p>
+        ) : (
+          <ItemList
+            items={[
+              ...(hasZkDeliveryScope
+                ? [
+                    {
+                      key: "encrypted-app-key",
+                      icon: <KeyRound />,
+                      title: "Encrypted app key",
+                      description: `Share an encrypted app key with ${appName}`,
+                      className: "da-authorize-scope",
+                    },
+                  ]
+                : []),
+              ...authRequest.scopes.map((scope) => ({
+                key: scope,
+                icon: scopeIcons[scope] || <Check />,
+                title: getScopeInfo(scope).description,
+                className: "da-authorize-scope",
+              })),
+            ]}
+          />
         )}
+      </section>
 
-        <div className="authorize-scopes da-authorize-scopes">
-          <h3>Permissions</h3>
-          {authRequest.scopes.length === 0 && !hasZkDeliveryScope ? (
-            <p className="authorize-empty">No additional permissions requested.</p>
-          ) : (
-            <ul className="authorize-scope-list">
-              {hasZkDeliveryScope && (
-                <li className="authorize-scope-item da-authorize-scope">
-                  <span className="authorize-scope-icon">K</span>
-                  <div className="authorize-scope-text">
-                    <span className="authorize-scope-name">Encrypted app key</span>
-                    <span className="authorize-scope-description">
-                      Share an encrypted app key with {appName}
-                    </span>
-                  </div>
-                </li>
-              )}
-              {authRequest.scopes.map((scope) => {
-                const scopeInfo = getScopeInfo(scope);
-                return (
-                  <li key={scope} className="authorize-scope-item da-authorize-scope">
-                    <span className="authorize-scope-icon">{scopeInfo.icon}</span>
-                    <div className="authorize-scope-text">
-                      <span className="authorize-scope-description">{scopeInfo.description}</span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+      {error && <Alert tone="danger">{error}</Alert>}
 
-        {error && <div className="error-message da-error-message">{error}</div>}
-
-        {deviceApproval && (
-          <div className="authorize-recovery">
-            <h3>Accept on another trusted browser</h3>
-            <p>
-              Open Security on a trusted browser, approve this request, and confirm the verification
-              code matches.
-            </p>
-            <div className="authorize-code">{deviceApprovalCode}</div>
-            {deviceApprovalStatus && <div className="help-text">{deviceApprovalStatus}</div>}
-          </div>
-        )}
-
-        {recoveryVisible && (
-          <div className="authorize-recovery">
-            <h3>Unlock encrypted app access</h3>
-            <p>
-              You are signed in, but {appName} needs a zero-knowledge app key from this browser.
-            </p>
-            <div className="authorize-unlock-methods">
-              {unlockOptions.map(({ value, label }) => (
-                <label className="authorize-unlock-option" key={value}>
-                  <input
-                    type="radio"
-                    name="unlock_method"
-                    value={value}
-                    checked={unlockMethod === value}
-                    onChange={() => setUnlockMethod(value)}
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
-            {unlockPolicy.managed && (
-              <p className="help-text">
-                Your organization manages which encryption unlock methods are available.
-              </p>
-            )}
-            {unlockOptions.length === 0 && (
-              <p className="help-text">No encryption unlock methods are currently available.</p>
-            )}
-            {(unlockMethod === "password" || unlockMethod === "new_key") &&
-              isUnlockMethodAllowed(unlockPolicy, unlockMethod) && (
-                <div className="form-group">
-                  <label htmlFor={currentPasswordId}>Password</label>
-                  <input
-                    id={currentPasswordId}
-                    type="password"
-                    placeholder="Enter your password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    autoComplete="current-password"
-                  />
-                </div>
-              )}
-            {unlockMethod === "recovery" && isUnlockMethodAllowed(unlockPolicy, "recovery") && (
-              <div className="form-group">
-                <label htmlFor={recoverySecretId}>Recovery key</label>
-                <input
-                  id={recoverySecretId}
-                  type="password"
-                  placeholder="Paste your recovery key"
-                  value={recoverySecret}
-                  onChange={(e) => setRecoverySecret(e.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-            )}
-            {unlockMethod === "passkey" && isUnlockMethodAllowed(unlockPolicy, "passkey") && (
-              <p className="help-text">
-                Use a passkey that was registered with encryption unlock support.
-              </p>
-            )}
-            {unlockMethod === "trusted_device" &&
-              isUnlockMethodAllowed(unlockPolicy, "trusted_device") && (
-                <p className="help-text">
-                  Use the key stored in this browser when it was marked as trusted.
-                </p>
-              )}
-            {unlockMethod === "new_key" && isUnlockMethodAllowed(unlockPolicy, "new_key") && (
-              <p className="help-text">
-                This creates a new account root key. Existing encrypted app data that depends on the
-                old key may no longer be readable. Enter your password to protect the new key.
-              </p>
-            )}
-            <div className="actions da-authorize-actions">
-              <Button
-                type="button"
-                variant="primary"
-                onClick={
-                  unlockMethod === "password"
-                    ? unlockWithCurrentPassword
-                    : unlockMethod === "passkey"
-                      ? unlockWithPasskey
-                      : unlockMethod === "trusted_device"
-                        ? unlockWithTrustedDevice
-                        : unlockMethod === "recovery"
-                          ? unlockWithRecoveryKey
-                          : generateNewKeys
-                }
-                disabled={recoveryLoading || unlockOptions.length === 0}
-              >
-                {recoveryLoading ? (
-                  <>
-                    <span className="loading-spinner" />
-                    Unlocking...
-                  </>
-                ) : (
-                  "Continue"
-                )}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        <div className="actions da-authorize-actions">
-          <Button
-            type="button"
-            variant="success"
-            onClick={() =>
-              keyLockedForZk && hasTrustedDevices ? requestDeviceApproval() : handleAuthorize(true)
-            }
-            disabled={
-              loading ||
-              deviceApprovalLoading ||
-              organizationsLoading ||
-              noActiveOrganizations ||
-              (activeOrganizations.length > 1 && !selectedOrganizationId)
-            }
-          >
-            {loading || deviceApprovalLoading ? (
-              <>
-                <span className="loading-spinner" />
-                {deviceApprovalLoading
-                  ? "Requesting approval..."
-                  : branding.getText("authorizing", "Authorizing...")}
-              </>
-            ) : keyLockedForZk ? (
-              primaryLockedAction
-            ) : (
-              branding.getText("authorize", "Continue")
-            )}
-          </Button>
-
-          {keyLockedForZk && hasTrustedDevices && (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                cancelDeviceApproval();
-                setRecoveryVisible(true);
-                setError(null);
-              }}
-              disabled={loading || deviceApprovalLoading}
-            >
-              Choose another method
-            </Button>
-          )}
-
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => handleAuthorize(false)}
-            disabled={loading}
-          >
-            {loading
-              ? branding.getText("processing", "Processing...")
-              : branding.getText("deny", "Deny")}
-          </Button>
-        </div>
-
-        <div className="authorize-footnote">
-          <p>
-            By continuing, you allow {authRequest.clientName} to access the requested information.
-            You can revoke this access later.
+      {deviceApproval && (
+        <section className={styles.panel} aria-labelledby={approvalId}>
+          <h2 id={approvalId} className={styles.heading}>
+            Accept on another trusted browser
+          </h2>
+          <p className={styles.text}>
+            Open Security on a trusted browser, approve this request, and confirm the verification
+            code matches.
           </p>
-        </div>
+          <div className={styles.code}>{deviceApprovalCode}</div>
+          {deviceApprovalStatus && (
+            <p role="status" className={styles.text}>
+              {deviceApprovalStatus}
+            </p>
+          )}
+        </section>
+      )}
+
+      {recoveryVisible && (
+        <section className={styles.panel} aria-labelledby={unlockId}>
+          <h2 id={unlockId} className={styles.heading}>
+            Unlock encrypted app access
+          </h2>
+          <p className={styles.text}>
+            You are signed in, but {appName} needs a zero-knowledge app key from this browser.
+          </p>
+          {unlockOptions.length > 0 ? (
+            <RadioCards
+              label="Unlock method"
+              hideLabel
+              name="unlock_method"
+              value={unlockMethod}
+              onValueChange={setUnlockMethod}
+              options={unlockOptions}
+            />
+          ) : (
+            <p className={styles.text}>No encryption unlock methods are currently available.</p>
+          )}
+          {unlockPolicy.managed && (
+            <p className={styles.text}>
+              Your organization manages which encryption unlock methods are available.
+            </p>
+          )}
+          {unlockMethodAllowed && unlockMethod === "new_key" && (
+            <Alert tone="warning">
+              This creates a new account root key. Existing encrypted app data that depends on the
+              old key may no longer be readable. Enter your password to protect the new key.
+            </Alert>
+          )}
+          {unlockMethodAllowed && (unlockMethod === "password" || unlockMethod === "new_key") && (
+            <Field label="Password">
+              <PasswordInput
+                placeholder="Enter your password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                autoComplete="current-password"
+              />
+            </Field>
+          )}
+          {unlockMethodAllowed && unlockMethod === "recovery" && (
+            <Field label="Recovery key">
+              <PasswordInput
+                placeholder="Paste your recovery key"
+                value={recoverySecret}
+                onChange={(event) => setRecoverySecret(event.target.value)}
+                autoComplete="off"
+              />
+            </Field>
+          )}
+          {unlockMethodAllowed && unlockMethod === "passkey" && (
+            <p className={styles.text}>
+              Use a passkey that was registered with encryption unlock support.
+            </p>
+          )}
+          {unlockMethodAllowed && unlockMethod === "trusted_device" && (
+            <p className={styles.text}>
+              Use the key stored in this browser when it was marked as trusted.
+            </p>
+          )}
+          <Button
+            fullWidth
+            onClick={unlockActions[unlockMethod]}
+            loading={recoveryLoading}
+            disabled={unlockOptions.length === 0}
+          >
+            {recoveryLoading ? "Unlocking..." : "Continue"}
+          </Button>
+        </section>
+      )}
+
+      <div className={cx("da-authorize-actions", styles.actions)}>
+        <Button
+          variant="authorize"
+          fullWidth
+          onClick={() =>
+            keyLockedForZk && hasTrustedDevices ? requestDeviceApproval() : handleAuthorize(true)
+          }
+          loading={loading || deviceApprovalLoading}
+          disabled={
+            organizationsLoading ||
+            noActiveOrganizations ||
+            (activeOrganizations.length > 1 && !selectedOrganizationId)
+          }
+        >
+          {deviceApprovalLoading
+            ? "Requesting approval..."
+            : loading
+              ? branding.getText("authorizing", "Authorizing...")
+              : keyLockedForZk
+                ? primaryLockedAction
+                : branding.getText("authorize", "Continue")}
+        </Button>
+        {keyLockedForZk && hasTrustedDevices && (
+          <Button
+            variant="secondary"
+            fullWidth
+            onClick={() => {
+              cancelDeviceApproval();
+              setRecoveryVisible(true);
+              setError(null);
+            }}
+            disabled={loading || deviceApprovalLoading}
+          >
+            Choose another method
+          </Button>
+        )}
+        <Button
+          variant="secondary"
+          fullWidth
+          onClick={() => handleAuthorize(false)}
+          disabled={loading}
+        >
+          {loading
+            ? branding.getText("processing", "Processing...")
+            : branding.getText("deny", "Deny")}
+        </Button>
       </div>
-    </div>
+    </AuthFrame>
   );
 }

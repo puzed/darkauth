@@ -148,7 +148,7 @@ const wordingFields = [
     label: "Password placeholder",
     fallback: "Enter your password",
   },
-  { key: "signin", label: "Submit button", fallback: "Continue" },
+  { key: "signin", label: "Submit button", fallback: "Sign in" },
   { key: "signingIn", label: "Loading button", fallback: "Signing in..." },
   { key: "forgotPassword", label: "Forgot password link", fallback: "Forgot your password?" },
   { key: "noAccount", label: "No account prompt", fallback: "Don't have an account?" },

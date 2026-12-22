@@ -192,13 +192,13 @@ test("multi-organization authorize keeps the organization picker visible", () =>
   assert.notEqual(summaryExpression.indexOf("requireOrganizationSelection"), -1);
   assert.notEqual(summaryExpression.indexOf("activeOrganizations.length === 1"), -1);
   assert.notEqual(summaryExpression.indexOf("selectedOrganizationLocked"), -1);
-  assert.notEqual(source.indexOf("{requireOrganizationSelection && ("), -1);
+  assert.notEqual(source.indexOf("{requireOrganizationSelection &&"), -1);
 });
 
 test("Authorize filters unlock choices through enterprise policy", () => {
   assert.notEqual(source.indexOf("getUnlockPolicy"), -1);
   assert.notEqual(source.indexOf("isUnlockMethodAllowed(unlockPolicy"), -1);
-  assert.notEqual(source.indexOf("unlockOptions.map"), -1);
+  assert.notEqual(source.indexOf("options={unlockOptions}"), -1);
   assert.notEqual(source.indexOf("clientKeyScope"), -1);
   assert.notEqual(source.indexOf("Password encryption unlock is disabled"), -1);
   assert.notEqual(source.indexOf("Passkey encryption unlock is disabled"), -1);
@@ -211,8 +211,8 @@ test("Authorize unlock-method picker exposes every expected visible browser flow
     "const allUnlockOptions: Array<{ value: UnlockMethod; label: string }> = ["
   );
   const optionsEnd = source.indexOf("];", optionsStart);
-  const pickerStart = source.indexOf('<div className="authorize-unlock-methods">');
-  const pickerEnd = source.indexOf('<div className="actions da-authorize-actions">', pickerStart);
+  const pickerStart = source.indexOf('label="Unlock method"');
+  const pickerEnd = source.indexOf("unlockActions[unlockMethod]", pickerStart);
 
   assert.notEqual(optionsStart, -1);
   assert.notEqual(optionsEnd, -1);
