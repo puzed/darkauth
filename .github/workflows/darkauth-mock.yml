@@ -29,6 +29,8 @@ jobs:
       - run: pnpm --filter @DarkAuth/mock build
 
   image:
+    # The emulated ARM build sometimes hangs. It normally takes three minutes.
+    timeout-minutes: 15
     needs: test
     runs-on: ubuntu-latest
     steps:
