@@ -1,264 +1,137 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import PageHeader from "@/components/layout/page-header";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
-import { useToast } from "@/hooks/use-toast";
+import {
+  ActionBar,
+  Button,
+  Field,
+  Form,
+  Input,
+  Page,
+  PageHeader,
+  Section,
+  SectionNav,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+} from "@DarkAuth/ui";
+import { type FormEvent, useCallback, useState } from "react";
+import { useSearchParams } from "react-router";
+import PageStatus from "@/components/PageStatus";
+import { useResource } from "@/hooks/useResource";
+import { attempt } from "@/lib/attempt";
 import adminApiService, { type EmailTemplate, type EmailTemplateKey } from "@/services/api";
 import styles from "./EmailTemplates.module.css";
-
-type TemplateDefinition = {
-  key: EmailTemplateKey;
-  label: string;
-  description: string;
-  variables: string[];
-};
-
-const TEMPLATE_DEFINITIONS: TemplateDefinition[] = [
-  {
-    key: "signup_verification",
-    label: "Account verification",
-    description: "Sent when a user must verify their email during signup.",
-    variables: ["name", "verification_link"],
-  },
-  {
-    key: "signup_existing_account_notice",
-    label: "Existing account signup notice",
-    description: "Sent when signup is attempted with an email that already has an account.",
-    variables: ["name", "recovery_link"],
-  },
-  {
-    key: "verification_resend_confirmation",
-    label: "Resend confirmation",
-    description: "Confirms that a fresh verification email was requested.",
-    variables: ["name"],
-  },
-  {
-    key: "email_change_verification",
-    label: "Email change verification",
-    description: "Sent to verify a newly requested account email address.",
-    variables: ["name", "verification_link"],
-  },
-  {
-    key: "password_recovery",
-    label: "Password reset",
-    description: "Sent when a user requests a password reset.",
-    variables: [
-      "name",
-      "email",
-      "reset_link",
-      "recovery_link",
-      "expires_minutes",
-      "requested_at",
-      "ip_hint",
-    ],
-  },
-  {
-    key: "admin_test_email",
-    label: "Admin SMTP test",
-    description: "Used for SMTP test sends from the settings page.",
-    variables: ["sent_at"],
-  },
-];
-
-function isEmailTemplateKey(value: string): value is EmailTemplateKey {
-  return TEMPLATE_DEFINITIONS.some((definition) => definition.key === value);
-}
+import { fillSample, templateDefinitions } from "./emailTemplateDefinitions";
 
 export default function EmailTemplates() {
-  const { toast } = useToast();
-  const [loading, setLoading] = useState(true);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const load = useCallback(async () => (await adminApiService.getEmailTemplates()).templates, []);
+  const { data: templates, error, reload } = useResource(load);
+  const [edits, setEdits] = useState<Partial<Record<EmailTemplateKey, EmailTemplate>>>({});
   const [saving, setSaving] = useState(false);
-  const [templates, setTemplates] = useState<Record<EmailTemplateKey, EmailTemplate> | null>(null);
-  const [selectedKey, setSelectedKey] = useState<EmailTemplateKey>("signup_verification");
-  const [subject, setSubject] = useState("");
-  const [text, setText] = useState("");
-  const [html, setHtml] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await adminApiService.getEmailTemplates();
-      setTemplates(response.templates);
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: error instanceof Error ? error.message : "Failed to load templates",
-        variant: "destructive",
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [toast]);
+  if (!templates) return <PageStatus title="Email templates" error={error} onRetry={reload} />;
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const activeTemplate = useMemo(() => {
-    if (!templates) return null;
-    return templates[selectedKey] || null;
-  }, [templates, selectedKey]);
-
-  const activeDefinition = useMemo(
-    () => TEMPLATE_DEFINITIONS.find((definition) => definition.key === selectedKey) ?? null,
-    [selectedKey]
+  const definition =
+    templateDefinitions.find(({ key }) => key === searchParams.get("tab")) ??
+    templateDefinitions[0];
+  const saved = templates[definition.key];
+  const template = edits[definition.key] ?? saved;
+  const changed = (["subject", "text", "html"] as const).some(
+    (part) => template[part] !== saved[part]
   );
+  const change = (values: Partial<EmailTemplate>) =>
+    setEdits((current) => ({ ...current, [definition.key]: { ...template, ...values } }));
+  const discard = () => setEdits((current) => ({ ...current, [definition.key]: undefined }));
 
-  useEffect(() => {
-    if (!activeTemplate) return;
-    setSubject(activeTemplate.subject);
-    setText(activeTemplate.text);
-    setHtml(activeTemplate.html);
-  }, [activeTemplate]);
-
-  useEffect(() => {
-    const tabFromUrl = new URLSearchParams(window.location.search).get("tab");
-    if (!tabFromUrl || !isEmailTemplateKey(tabFromUrl)) return;
-    setSelectedKey(tabFromUrl);
-  }, []);
-
-  const setTab = (value: string) => {
-    if (!isEmailTemplateKey(value)) return;
-    setSelectedKey(value);
-    const url = new URL(window.location.href);
-    url.searchParams.set("tab", value);
-    window.history.replaceState(window.history.state, "", url.toString());
-  };
-
-  const hasChanges =
-    !!activeTemplate &&
-    (subject !== activeTemplate.subject ||
-      text !== activeTemplate.text ||
-      html !== activeTemplate.html);
-
-  const resetDraft = () => {
-    if (!activeTemplate) return;
-    setSubject(activeTemplate.subject);
-    setText(activeTemplate.text);
-    setHtml(activeTemplate.html);
-  };
-
-  const handleSave = async () => {
-    if (!hasChanges) return;
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const { subject, text, html } = template;
     setSaving(true);
-    try {
-      await adminApiService.updateEmailTemplate(selectedKey, { subject, text, html });
-      toast({ title: "Saved", description: `${activeDefinition?.label || "Template"} updated` });
-      await load();
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: error instanceof Error ? error.message : "Failed to save template",
-        variant: "destructive",
-      });
-    } finally {
-      setSaving(false);
+    const succeeded = await attempt(
+      () => adminApiService.updateEmailTemplate(definition.key, { subject, text, html }),
+      { success: `${definition.label} saved`, failure: "Unable to save the email" }
+    );
+    if (succeeded) {
+      await reload();
+      discard();
     }
+    setSaving(false);
   };
 
   return (
-    <div className={styles.page}>
-      <PageHeader
-        title="Email Templates"
-        subtitle="Manage subject and message content for all outbound system emails"
-        actions={
-          <div className={styles.headerActions}>
-            <Button
-              variant="outline"
-              onClick={resetDraft}
-              disabled={!hasChanges || saving || loading}
-            >
-              Reset
-            </Button>
-            <Button onClick={handleSave} disabled={!hasChanges || saving || loading}>
-              {saving ? "Saving..." : "Save Template"}
-            </Button>
-          </div>
-        }
-      />
-
-      <div className={styles.container}>
-        {loading || !templates ? (
-          <Card>
-            <CardContent className={styles.loadingState}>Loading templates...</CardContent>
-          </Card>
-        ) : (
-          <Tabs value={selectedKey} onValueChange={setTab} className={styles.tabsRoot}>
-            <TabsList className={styles.tabsList}>
-              {TEMPLATE_DEFINITIONS.map((definition) => (
-                <TabsTrigger key={definition.key} value={definition.key}>
-                  {definition.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-
-            {TEMPLATE_DEFINITIONS.map((definition) => (
-              <TabsContent key={definition.key} value={definition.key}>
-                <Card className={styles.tabCard}>
-                  <CardHeader>
-                    <CardTitle>{definition.label}</CardTitle>
-                    <CardDescription>{definition.description}</CardDescription>
-                  </CardHeader>
-                  <CardContent className={styles.formContent}>
-                    <div className={styles.field}>
-                      <Label htmlFor={`email-template-subject-${definition.key}`}>Subject</Label>
-                      <Input
-                        id={`email-template-subject-${definition.key}`}
-                        value={subject}
-                        onChange={(e) => setSubject(e.target.value)}
-                        placeholder="Email subject line"
-                      />
-                    </div>
-
-                    <div className={styles.gridFields}>
-                      <div className={styles.field}>
-                        <Label htmlFor={`email-template-text-${definition.key}`}>Body (text)</Label>
-                        <Textarea
-                          id={`email-template-text-${definition.key}`}
-                          rows={12}
-                          value={text}
-                          onChange={(e) => setText(e.target.value)}
-                          placeholder="Plain text version of the email"
-                          className={styles.textarea}
-                        />
-                      </div>
-
-                      <div className={styles.field}>
-                        <Label htmlFor={`email-template-html-${definition.key}`}>Body (HTML)</Label>
-                        <Textarea
-                          id={`email-template-html-${definition.key}`}
-                          rows={12}
-                          value={html}
-                          onChange={(e) => setHtml(e.target.value)}
-                          placeholder="HTML version of the email"
-                          className={styles.textarea}
-                        />
-                      </div>
-                    </div>
-
-                    <div className={styles.variablesBlock}>
-                      <p className={styles.variablesTitle}>Available variables</p>
-                      <div className={styles.variablesList}>
-                        {definition.variables.map((variable) => (
-                          <code key={variable} className={styles.variableBadge}>
-                            {"{{"}
-                            {variable}
-                            {"}}"}
-                          </code>
-                        ))}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+    <Page>
+      <PageHeader title="Email templates" description="The emails DarkAuth sends to people." />
+      <SectionNav
+        label="Emails"
+        value={definition.key}
+        onValueChange={(tab) => setSearchParams({ tab }, { replace: true })}
+        items={templateDefinitions.map(({ key, label }) => ({ value: key, label }))}
+      >
+        <Section title={definition.label} description={definition.description}>
+          <Form onSubmit={save}>
+            <Field label="Subject" required>
+              <Input
+                value={template.subject}
+                onChange={(event) => change({ subject: event.target.value })}
+                disabled={saving}
+              />
+            </Field>
+            <Tabs key={definition.key} defaultValue="html">
+              <TabsList aria-label="Message format">
+                <TabsTrigger value="html">HTML</TabsTrigger>
+                <TabsTrigger value="text">Plain text</TabsTrigger>
+              </TabsList>
+              <TabsContent value="html">
+                <Field label="HTML message">
+                  <Textarea
+                    rows={10}
+                    value={template.html}
+                    onChange={(event) => change({ html: event.target.value })}
+                    disabled={saving}
+                    spellCheck={false}
+                    className={styles.code}
+                  />
+                </Field>
+                <h3 className={styles.heading}>Preview</h3>
+                <iframe
+                  title={`${definition.label} preview`}
+                  sandbox=""
+                  srcDoc={fillSample(template.html)}
+                  className={styles.preview}
+                />
               </TabsContent>
-            ))}
-          </Tabs>
-        )}
-      </div>
-    </div>
+              <TabsContent value="text">
+                <Field label="Plain text message" hint="For email apps that do not show HTML">
+                  <Textarea
+                    rows={10}
+                    value={template.text}
+                    onChange={(event) => change({ text: event.target.value })}
+                    disabled={saving}
+                    className={styles.code}
+                  />
+                </Field>
+                <h3 className={styles.heading}>Preview</h3>
+                <pre className={styles.textPreview}>{fillSample(template.text)}</pre>
+              </TabsContent>
+            </Tabs>
+            <div className={styles.variables}>
+              <span>Filled in for you:</span>
+              {definition.variables.map((variable) => (
+                <code key={variable}>{`{{${variable}}}`}</code>
+              ))}
+            </div>
+            <ActionBar>
+              <Button variant="secondary" onClick={discard} disabled={!changed || saving}>
+                Discard changes
+              </Button>
+              <Button type="submit" loading={saving} disabled={!changed}>
+                Save changes
+              </Button>
+            </ActionBar>
+          </Form>
+        </Section>
+      </SectionNav>
+    </Page>
   );
 }

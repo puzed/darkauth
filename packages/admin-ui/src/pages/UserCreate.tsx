@@ -1,273 +1,197 @@
-import { Copy, KeyRound } from "lucide-react";
-import { useEffect, useId, useState } from "react";
-import { useNavigate } from "react-router";
-import ErrorBanner from "@/components/feedback/error-banner";
-import CheckboxRow from "@/components/form/checkbox-row";
-import FormActions from "@/components/layout/form-actions";
-import { FormField, FormGrid } from "@/components/layout/form-grid";
-import PageHeader from "@/components/layout/page-header";
-import MutedText from "@/components/text/muted-text";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+  ActionBar,
+  Alert,
+  Button,
+  Disclosure,
+  Field,
+  Form,
+  IconButton,
+  Input,
+  ItemList,
+  Page,
+  PageHeader,
+  RadioCards,
+  Section,
+  toast,
+} from "@DarkAuth/ui";
+import { X } from "lucide-react";
+import { type FormEvent, useState } from "react";
+import { Link, useNavigate } from "react-router";
+import BackLink from "@/components/BackLink";
+import OrganizationCombobox from "@/components/OrganizationCombobox";
+import TemporaryPasswordDialog, {
+  type TemporaryPasswordTarget,
+} from "@/components/TemporaryPasswordDialog";
+import { errorMessage } from "@/lib/attempt";
 import adminApiService, { type Organization } from "@/services/api";
-import { sha256Base64Url } from "@/services/hash";
-import adminOpaqueService from "@/services/opaque-cloudflare";
+import { generatePassword, setUserPassword } from "@/services/passwords";
 
 export default function UserCreate() {
   const navigate = useNavigate();
-  const emailId = useId();
-  const nameId = useId();
-  const subId = useId();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [sub, setSub] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [generatedPassword, setGeneratedPassword] = useState("");
   const [assignmentMode, setAssignmentMode] = useState<"existing" | "personal">("existing");
   const [organizations, setOrganizations] = useState<Organization[]>([]);
-  const [selectedOrganizationIds, setSelectedOrganizationIds] = useState<string[]>([]);
-  const [loadingOrganizations, setLoadingOrganizations] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [created, setCreated] = useState<TemporaryPasswordTarget | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    adminApiService
-      .getOrganizationsPaged({ page: 1, limit: 100, sortBy: "name", sortOrder: "asc" })
-      .then((response) => {
-        if (!cancelled) setOrganizations(response.organizations);
-      })
-      .catch(() => {
-        if (!cancelled) setOrganizations([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingOrganizations(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const generatePassword = (length = 16) => {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*";
-    const bytes = new Uint32Array(length);
-    crypto.getRandomValues(bytes);
-    let out = "";
-    for (let i = 0; i < length; i++) out += chars[bytes[i] % chars.length];
-    return out;
-  };
-
-  const create = async () => {
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!email.trim()) {
+      setError("Enter their email address.");
+      return;
+    }
+    if (assignmentMode === "existing" && organizations.length === 0) {
+      setError("Choose at least one organization.");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
     try {
-      setSubmitting(true);
-      setError(null);
-      const selectedOrganizations = assignmentMode === "existing" ? selectedOrganizationIds : [];
-      const created = await adminApiService.createUser({
-        email,
-        name,
-        sub: sub || undefined,
-        organizationIds: selectedOrganizations,
+      const user = await adminApiService.createUser({
+        email: email.trim(),
+        name: name.trim(),
+        sub: sub.trim() || undefined,
+        organizationIds:
+          assignmentMode === "existing"
+            ? organizations.map((organization) => organization.organizationId)
+            : [],
         createPersonalOrganization: assignmentMode === "personal",
       });
-      const pwd = generatePassword(20);
-      const start = await adminOpaqueService.startRegistration(pwd);
-      const startResp = await adminApiService.userPasswordSetStart(created.sub, start.request);
-      const finish = await adminOpaqueService.finishRegistration(
-        startResp.message,
-        startResp.serverPublicKey,
-        start.state,
-        startResp.identityU
-      );
-      const hash = await sha256Base64Url(finish.passwordKey);
-      await adminApiService.userPasswordSetFinish(created.sub, finish.request, hash);
-      setGeneratedPassword(pwd);
-      setShowPassword(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to create user");
+      try {
+        const password = generatePassword();
+        await setUserPassword(user.sub, password);
+        setCreated({ name: user.email, password });
+      } catch {
+        toast({
+          title: "User added without a password",
+          description: "Set a temporary password from their page.",
+          tone: "warning",
+        });
+        navigate(`/users/${encodeURIComponent(user.sub)}`);
+      }
+    } catch (createError) {
+      setError(errorMessage(createError));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const toggleOrganization = (organizationId: string, checked: boolean) => {
-    setSelectedOrganizationIds((current) => {
-      if (checked) {
-        if (current.includes(organizationId)) return current;
-        return [...current, organizationId];
-      }
-      return current.filter((id) => id !== organizationId);
-    });
-  };
-
   return (
-    <div>
-      <PageHeader title="Create User" subtitle="Add a new user to the system" />
-      {error && <ErrorBanner withMargin>{error}</ErrorBanner>}
-      <Card>
-        <CardHeader>
-          <CardTitle>User Information</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <FormGrid columns={2}>
-            <FormField label={<Label htmlFor={emailId}>Email</Label>}>
-              <Input
-                id={emailId}
-                name="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={submitting}
-                placeholder="admin@example.com"
-                required
-              />
-            </FormField>
-            <FormField label={<Label htmlFor={nameId}>Name</Label>}>
-              <Input
-                id={nameId}
-                name="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                disabled={submitting}
-                placeholder="Jane Doe"
-              />
-            </FormField>
-            <FormField label={<Label htmlFor={subId}>Subject ID (optional)</Label>}>
-              <Input
-                id={subId}
-                name="sub"
-                value={sub}
-                onChange={(e) => setSub(e.target.value)}
-                disabled={submitting}
-                placeholder="auto-generated if empty"
-              />
-            </FormField>
-          </FormGrid>
-          <div style={{ display: "grid", gap: 12, marginTop: 24 }}>
-            <Label>Organization assignment</Label>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              <Button
-                type="button"
-                variant={assignmentMode === "existing" ? "default" : "outline"}
-                onClick={() => setAssignmentMode("existing")}
-                disabled={submitting}
-              >
-                Assign existing
-              </Button>
-              <Button
-                type="button"
-                variant={assignmentMode === "personal" ? "default" : "outline"}
-                onClick={() => setAssignmentMode("personal")}
-                disabled={submitting}
-              >
-                Create personal
-              </Button>
-            </div>
-            {assignmentMode === "existing" ? (
-              <div style={{ display: "grid", gap: 10 }}>
-                {loadingOrganizations ? (
-                  <MutedText size="sm">Loading organizations...</MutedText>
-                ) : organizations.length === 0 ? (
-                  <MutedText size="sm">No organizations are available.</MutedText>
-                ) : (
-                  organizations.map((organization) => (
-                    <CheckboxRow
-                      key={organization.organizationId}
-                      id={`user-org-${organization.organizationId}`}
-                      label={
-                        organization.slug
-                          ? `${organization.name} (${organization.slug})`
-                          : organization.name
-                      }
-                      checked={selectedOrganizationIds.includes(organization.organizationId)}
-                      disabled={submitting}
-                      onCheckedChange={(checked) =>
-                        toggleOrganization(organization.organizationId, checked)
-                      }
-                    />
-                  ))
-                )}
-              </div>
-            ) : (
-              <MutedText size="sm">
-                The user creation request will ask the API to create a personal organization.
-              </MutedText>
-            )}
-          </div>
-          <FormActions>
-            <Button
-              onClick={create}
-              disabled={
-                submitting ||
-                !email.trim() ||
-                (assignmentMode === "existing" && selectedOrganizationIds.length === 0)
-              }
-            >
-              Create
-            </Button>
-          </FormActions>
-        </CardContent>
-      </Card>
-
-      <Dialog
-        open={showPassword}
-        onOpenChange={(open) => {
-          setShowPassword(open);
-          if (!open) navigate("/users");
-        }}
-      >
-        <DialogContent style={{ maxWidth: 520 }}>
-          <DialogHeader>
-            <DialogTitle>Temporary Password</DialogTitle>
-            <DialogDescription>Share this with the user. It is shown once.</DialogDescription>
-          </DialogHeader>
-          <div style={{ display: "grid", gap: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <KeyRound size={16} />
-              <MutedText size="sm">They must change it on first login.</MutedText>
-            </div>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                padding: 12,
-                border: "1px solid hsl(var(--border))",
-                borderRadius: 6,
-                background: "hsl(var(--muted) / 0.2)",
-                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                fontSize: 14,
-                wordBreak: "break-all",
-              }}
-            >
-              <span style={{ flex: 1 }}>{generatedPassword}</span>
-              <Button
-                variant="outline"
-                onClick={() => navigator.clipboard.writeText(generatedPassword)}
-              >
-                <Copy size={14} />
-                Copy
-              </Button>
-            </div>
-            <FormActions>
-              <Button
-                onClick={() => {
-                  setShowPassword(false);
-                }}
-              >
-                Done
-              </Button>
-            </FormActions>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </div>
+    <Page narrow>
+      <PageHeader
+        back={<BackLink to="/users">Users</BackLink>}
+        title="Add user"
+        description="You get a temporary password to share with them."
+      />
+      <Form onSubmit={create}>
+        {error && <Alert tone="danger">{error}</Alert>}
+        <Section title="Person">
+          <Field label="Email" required>
+            <Input
+              name="email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              disabled={submitting}
+              placeholder="jane@example.com"
+              autoComplete="off"
+            />
+          </Field>
+          <Field label="Name" optional>
+            <Input
+              name="name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              disabled={submitting}
+              placeholder="Jane Doe"
+              autoComplete="off"
+            />
+          </Field>
+        </Section>
+        <Section title="Organizations">
+          <RadioCards
+            label="Where they belong"
+            hideLabel
+            value={assignmentMode}
+            onValueChange={setAssignmentMode}
+            options={[
+              {
+                value: "existing",
+                label: "Add to organizations",
+                hint: "They get the default member roles in each one.",
+              },
+              {
+                value: "personal",
+                label: "Create a personal organization",
+                hint: "They get a new organization of their own.",
+              },
+            ]}
+          />
+          {assignmentMode === "existing" && (
+            <>
+              <Field label="Organizations" required>
+                <OrganizationCombobox
+                  value=""
+                  placeholder="Add an organization"
+                  exclude={organizations.map((organization) => organization.organizationId)}
+                  disabled={submitting}
+                  onValueChange={(_id, organization) => {
+                    if (organization) setOrganizations((current) => [...current, organization]);
+                  }}
+                />
+              </Field>
+              {organizations.length > 0 && (
+                <ItemList
+                  label="Selected organizations"
+                  items={organizations.map((organization) => ({
+                    key: organization.organizationId,
+                    title: organization.name,
+                    description: organization.slug,
+                    action: (
+                      <IconButton
+                        label={`Remove ${organization.name}`}
+                        onClick={() =>
+                          setOrganizations((current) =>
+                            current.filter((item) => item !== organization)
+                          )
+                        }
+                      >
+                        <X aria-hidden="true" />
+                      </IconButton>
+                    ),
+                  }))}
+                />
+              )}
+            </>
+          )}
+        </Section>
+        <Disclosure title="Advanced">
+          <Field
+            label="User ID"
+            hint="Only needed when moving people from another system. Left empty, one is made for you."
+            optional
+          >
+            <Input
+              name="sub"
+              value={sub}
+              onChange={(event) => setSub(event.target.value)}
+              disabled={submitting}
+            />
+          </Field>
+        </Disclosure>
+        <ActionBar>
+          <Button variant="secondary" asChild>
+            <Link to="/users">Cancel</Link>
+          </Button>
+          <Button type="submit" loading={submitting}>
+            Add user
+          </Button>
+        </ActionBar>
+      </Form>
+      <TemporaryPasswordDialog target={created} onClose={() => navigate("/users")} />
+    </Page>
   );
 }

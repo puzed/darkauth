@@ -13,7 +13,6 @@ interface AdminLoginProps {
     email?: string;
     role: "read" | "write";
     sessionKey?: string;
-    exportKey?: string;
     passwordResetRequired?: boolean;
     otpRequired?: boolean;
     otpVerified?: boolean;
@@ -138,7 +137,6 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
         role,
         passwordResetRequired,
         sessionKey: loginFinishResponse.sessionKey,
-        exportKey: loginFinish.exportKey,
         otpRequired: !!loginFinishResponse.otpRequired,
         otpVerified: !!loginFinishResponse.otpVerified,
       });
@@ -153,7 +151,6 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
           role: sessionData.role || ("read" as const),
           passwordResetRequired: !!sessionData.passwordResetRequired,
           sessionKey: loginFinishResponse.sessionKey,
-          exportKey: loginFinish.exportKey,
           otpRequired: !!sessionData.otpRequired,
           otpVerified: !!sessionData.otpVerified,
         });

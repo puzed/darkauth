@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, "Settings.tsx"), "utf8");
+const source = readFileSync(resolve(here, "settingsCatalog.ts"), "utf8");
 
 test("Settings includes SCIM provisioning policy controls", () => {
   assert.notEqual(source.indexOf("users.scim.only_provisioned_sign_in"), -1);

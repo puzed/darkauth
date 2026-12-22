@@ -1,281 +1,222 @@
-import { Copy, KeyRound, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import EmptyState from "@/components/empty-state";
-import ErrorBanner from "@/components/feedback/error-banner";
-import OrganizationCombobox from "@/components/form/organization-combobox";
-import FormActions from "@/components/layout/form-actions";
-import { FormField, FormGrid } from "@/components/layout/form-grid";
-import PageHeader from "@/components/layout/page-header";
-import ListCard from "@/components/list/list-card";
-import RowActions from "@/components/row-actions";
-import StatsCard, { StatsGrid } from "@/components/stats-card";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
+  ActionBar,
+  Alert,
+  Badge,
+  Button,
+  CellText,
+  Copyable,
+  DataTable,
   Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  EmptyState,
+  Field,
+  Form,
+  Input,
+  Page,
+  PageHeader,
+  Section,
+  useConfirm,
+} from "@DarkAuth/ui";
+import { KeyRound, Plus } from "lucide-react";
+import { type FormEvent, useCallback, useState } from "react";
+import OrganizationCombobox from "@/components/OrganizationCombobox";
+import { useResource } from "@/hooks/useResource";
+import { attempt, errorMessage } from "@/lib/attempt";
+import { formatDate } from "@/lib/format";
 import adminApiService, { type ScimBearerToken } from "@/services/api";
 
-function isActive(token: ScimBearerToken) {
-  if (token.revokedAt) return false;
-  if (!token.expiresAt) return true;
-  return new Date(token.expiresAt).getTime() > Date.now();
+function tokenStatus(token: ScimBearerToken) {
+  if (token.revokedAt) return <Badge>Revoked</Badge>;
+  if (token.expiresAt && new Date(token.expiresAt).getTime() <= Date.now())
+    return <Badge tone="warning">Expired</Badge>;
+  return <Badge tone="success">Active</Badge>;
 }
 
 export default function ScimTokens() {
-  const [tokens, setTokens] = useState<ScimBearerToken[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const confirm = useConfirm();
+  const load = useCallback(async () => (await adminApiService.getScimTokens()).tokens, []);
+  const { data: tokens, error, reload } = useResource(load);
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [organizationId, setOrganizationId] = useState("");
-  const [creating, setCreating] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [createdToken, setCreatedToken] = useState<ScimBearerToken | null>(null);
 
-  const loadTokens = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const response = await adminApiService.getScimTokens();
-      setTokens(response.tokens);
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Failed to load SCIM tokens");
-    } finally {
-      setLoading(false);
+  const openCreate = () => {
+    setName("");
+    setExpiresAt("");
+    setOrganizationId("");
+    setFormError(null);
+    setCreatedToken(null);
+    setCreating(true);
+  };
+
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!name.trim() || !organizationId) {
+      setFormError(name.trim() ? "Choose an organization." : "Enter a name.");
+      return;
     }
-  }, []);
-
-  useEffect(() => {
-    loadTokens();
-  }, [loadTokens]);
-
-  const create = async () => {
-    if (!name.trim() || !organizationId) return;
+    setSubmitting(true);
+    setFormError(null);
     try {
-      setCreating(true);
-      setError(null);
-      const token = await adminApiService.createScimToken({
-        name: name.trim(),
-        organizationId,
-        expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-      });
-      setCreatedToken(token);
-      setName("");
-      setExpiresAt("");
-      setOrganizationId("");
-      setDialogOpen(false);
-      await loadTokens();
+      setCreatedToken(
+        await adminApiService.createScimToken({
+          name: name.trim(),
+          organizationId,
+          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+        })
+      );
+      await reload();
     } catch (createError) {
-      setError(createError instanceof Error ? createError.message : "Failed to create SCIM token");
+      setFormError(errorMessage(createError));
     } finally {
-      setCreating(false);
+      setSubmitting(false);
     }
   };
 
   const revoke = async (token: ScimBearerToken) => {
-    if (!confirm(`Revoke SCIM token "${token.name}"?`)) return;
-    try {
-      setError(null);
-      await adminApiService.revokeScimToken(token.id);
-      await loadTokens();
-    } catch (revokeError) {
-      setError(revokeError instanceof Error ? revokeError.message : "Failed to revoke SCIM token");
-    }
+    const confirmed = await confirm({
+      title: `Revoke ${token.name}?`,
+      description: "The directory using it can no longer add or remove people.",
+      confirmLabel: "Revoke token",
+      danger: true,
+    });
+    if (!confirmed) return;
+    const revoked = await attempt(() => adminApiService.revokeScimToken(token.id), {
+      success: "Token revoked",
+      failure: "Unable to revoke token",
+    });
+    if (revoked) await reload();
   };
 
-  const activeCount = tokens.filter(isActive).length;
+  const newToken = (
+    <Button icon={<Plus aria-hidden="true" />} onClick={openCreate}>
+      New token
+    </Button>
+  );
 
   return (
-    <div>
+    <Page>
       <PageHeader
-        title="SCIM Tokens"
-        subtitle="Manage bearer tokens for SCIM provisioning clients"
-        actions={
-          <Button onClick={() => setDialogOpen(true)}>
-            <Plus />
-            New Token
-          </Button>
-        }
+        title="SCIM tokens"
+        count={tokens?.length}
+        description="Let a company directory add and remove people for you."
+        actions={newToken}
       />
-
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-
-      {createdToken?.token && (
-        <Alert style={{ marginBottom: 24 }}>
-          <AlertTitle>Copy this SCIM bearer token now</AlertTitle>
-          <AlertDescription>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12 }}>
-              <Input value={createdToken.token} readOnly />
+      <Section flush>
+        <DataTable
+          label="SCIM tokens"
+          rows={tokens ?? []}
+          rowKey={(token) => token.id}
+          loading={!tokens && !error}
+          error={error}
+          onRetry={() => void reload()}
+          columns={[
+            {
+              key: "name",
+              header: "Token",
+              cell: (token) => (
+                <CellText title={token.name} detail={<code>{token.tokenPrefix}…</code>} />
+              ),
+            },
+            {
+              key: "organization",
+              header: "Organization",
+              cell: (token) => token.organizationName || "None",
+            },
+            { key: "status", header: "Status", cell: tokenStatus },
+            {
+              key: "lastUsedAt",
+              header: "Last used",
+              secondary: true,
+              cell: (token) => formatDate(token.lastUsedAt),
+            },
+            {
+              key: "expiresAt",
+              header: "Expires",
+              secondary: true,
+              cell: (token) => formatDate(token.expiresAt),
+            },
+            {
+              key: "createdAt",
+              header: "Created",
+              secondary: true,
+              cell: (token) => formatDate(token.createdAt),
+            },
+          ]}
+          actions={(token) =>
+            token.revokedAt ? null : (
               <Button
-                type="button"
-                variant="outline"
-                onClick={() => navigator.clipboard.writeText(createdToken.token || "")}
+                variant="secondary"
+                size="compact"
+                aria-label={`Revoke ${token.name}`}
+                onClick={() => void revoke(token)}
               >
-                <Copy size={16} />
-                Copy
+                Revoke
               </Button>
-              <Button type="button" variant="outline" onClick={() => setCreatedToken(null)}>
-                Dismiss
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
-      )}
-
-      <StatsGrid>
-        <StatsCard
-          title="Tokens"
-          icon={<KeyRound size={16} />}
-          value={tokens.length}
-          description="Created tokens"
-        />
-        <StatsCard title="Active" value={activeCount} description="Usable tokens" />
-        <StatsCard
-          title="Revoked"
-          value={tokens.filter((token) => !!token.revokedAt).length}
-          description="Manually revoked"
-        />
-        <StatsCard
-          title="Expired"
-          value={
-            tokens.filter(
-              (token) =>
-                !token.revokedAt &&
-                token.expiresAt &&
-                new Date(token.expiresAt).getTime() <= Date.now()
-            ).length
+            )
           }
-          description="Past expiry"
+          empty={
+            <EmptyState icon={<KeyRound />} title="No tokens yet" action={newToken}>
+              Create one for each directory you connect.
+            </EmptyState>
+          }
         />
-      </StatsGrid>
-
-      <ListCard title="Bearer Tokens" description="SCIM clients authenticate with bearer tokens.">
-        {loading ? (
-          <div>Loading SCIM tokens...</div>
-        ) : tokens.length === 0 ? (
-          <EmptyState
-            icon={<KeyRound />}
-            title="No SCIM tokens"
-            description="Create a bearer token for your identity provider SCIM connector."
-            action={
-              <Button onClick={() => setDialogOpen(true)}>
-                <Plus size={16} />
-                New Token
-              </Button>
-            }
-          />
+      </Section>
+      <Dialog
+        open={creating}
+        onOpenChange={(open) => {
+          if (!submitting) setCreating(open);
+        }}
+        title={createdToken?.token ? "Copy this token now" : "New SCIM token"}
+        description={
+          createdToken?.token
+            ? "Paste it into the directory's SCIM settings. It is not shown again."
+            : undefined
+        }
+      >
+        {createdToken?.token ? (
+          <>
+            <Copyable value={createdToken.token} label="SCIM token" />
+            <ActionBar>
+              <Button onClick={() => setCreating(false)}>Done</Button>
+            </ActionBar>
+          </>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Organization</TableHead>
-                <TableHead>Prefix</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead>Last Used</TableHead>
-                <TableHead>Expires</TableHead>
-                <TableHead></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {tokens.map((token) => (
-                <TableRow key={token.id}>
-                  <TableCell>{token.name}</TableCell>
-                  <TableCell>
-                    {token.organizationName ? (
-                      <div>
-                        <div>{token.organizationName}</div>
-                        {token.organizationSlug ? (
-                          <code style={{ fontSize: "0.75rem" }}>{token.organizationSlug}</code>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <Badge variant="outline">Unassigned</Badge>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <code>{token.tokenPrefix}</code>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={isActive(token) ? "default" : "secondary"}>
-                      {token.revokedAt ? "Revoked" : isActive(token) ? "Active" : "Expired"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>{new Date(token.createdAt).toLocaleString()}</TableCell>
-                  <TableCell>
-                    {token.lastUsedAt ? new Date(token.lastUsedAt).toLocaleString() : "Never"}
-                  </TableCell>
-                  <TableCell>
-                    {token.expiresAt ? new Date(token.expiresAt).toLocaleString() : "Never"}
-                  </TableCell>
-                  <TableCell>
-                    <RowActions
-                      items={[
-                        {
-                          key: "revoke",
-                          label: "Revoke",
-                          icon: <Trash2 className="h-4 w-4" />,
-                          destructive: true,
-                          disabled: !!token.revokedAt,
-                          onClick: () => revoke(token),
-                        },
-                      ]}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </ListCard>
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Create SCIM Token</DialogTitle>
-            <DialogDescription>
-              The bearer token value is shown exactly once after creation.
-            </DialogDescription>
-          </DialogHeader>
-          <FormGrid columns={1}>
-            <FormField label={<Label>Organization *</Label>}>
+          <Form onSubmit={create}>
+            {formError && <Alert tone="danger">{formError}</Alert>}
+            <Field label="Name" required>
+              <Input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Okta"
+                disabled={submitting}
+              />
+            </Field>
+            <Field label="Organization" required>
               <OrganizationCombobox value={organizationId} onValueChange={setOrganizationId} />
-            </FormField>
-            <FormField label={<Label>Name</Label>}>
-              <Input value={name} onChange={(event) => setName(event.target.value)} />
-            </FormField>
-            <FormField label={<Label>Expires At</Label>}>
+            </Field>
+            <Field label="Expires" hint="Leave empty to keep it until you revoke it" optional>
               <Input
                 type="datetime-local"
                 value={expiresAt}
                 onChange={(event) => setExpiresAt(event.target.value)}
+                disabled={submitting}
               />
-            </FormField>
-          </FormGrid>
-          <FormActions withMargin>
-            <Button disabled={creating || !name.trim() || !organizationId} onClick={create}>
-              Create
-            </Button>
-          </FormActions>
-        </DialogContent>
+            </Field>
+            <ActionBar>
+              <Button variant="secondary" onClick={() => setCreating(false)} disabled={submitting}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={submitting}>
+                Create token
+              </Button>
+            </ActionBar>
+          </Form>
+        )}
       </Dialog>
-    </div>
+    </Page>
   );
 }

@@ -9,7 +9,7 @@ import {
 } from "./listQueryBounds.ts";
 
 const AdminRoleSchema = z.enum(["read", "write"]);
-const AdminUserSchema = z.object({
+export const AdminUserSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email(),
   name: z.string().min(1).max(100),

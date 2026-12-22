@@ -22,7 +22,7 @@ export async function sha256Base64Url(
     throw new Error("Unsupported data type for sha256Base64Url");
   }
 
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
   const out = new Uint8Array(digest);
   let binary = "";
   for (let i = 0; i < out.length; i++) binary += String.fromCharCode(out[i]);

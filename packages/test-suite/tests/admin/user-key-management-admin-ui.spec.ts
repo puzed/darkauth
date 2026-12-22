@@ -16,72 +16,13 @@ function uniqueId(prefix: string) {
   return `${prefix}-${Date.now()}-${randomUUID()}`;
 }
 
-function escapeXPathText(value: string) {
-  if (!value.includes("'")) return `'${value}'`;
-  return `concat(${value
-    .split("'")
-    .map((part) => `'${part}'`)
-    .join(', "\"\'\"", ')})`;
+async function chooseFirstOrganization(dialog: Locator, page: Page) {
+  await dialog.getByRole('combobox', { name: 'Organization' }).click();
+  await page.getByRole('option').first().click();
 }
 
-function field(root: Page | Locator, label: string) {
-  return root.locator(
-    `xpath=.//label[normalize-space(.)=${escapeXPathText(label)}]/ancestor::div[contains(concat(" ", normalize-space(@class), " "), " field ") or contains(@class, "_field_")][1]`
-  );
-}
-
-async function fillField(root: Page | Locator, label: string, value: string) {
-  await field(root, label).locator('input, textarea').first().fill(value);
-}
-
-async function selectControl(root: Page | Locator, label: string) {
-  const container = field(root, label);
-  return container.locator('select, [role="combobox"], button[aria-expanded]').first();
-}
-
-async function selectField(root: Page | Locator, page: Page, label: string, option: string) {
-  const control = await selectControl(root, label);
-  if ((await control.evaluate((element) => element.tagName.toLowerCase())) === 'select') {
-    await control.selectOption({ label: option });
-    return;
-  }
-  const item = page.getByRole('option', { name: option, exact: true });
-  await clickElement(control);
-  await expect(item).toBeVisible();
-  await clickElement(item);
-}
-
-async function selectFirstFieldOption(root: Page | Locator, page: Page, label: string) {
-  const control = await selectControl(root, label);
-  if ((await control.evaluate((element) => element.tagName.toLowerCase())) === 'select') {
-    const value = await control.evaluate((element) => {
-      const select = element as HTMLSelectElement;
-      return Array.from(select.options).find((option) => !option.disabled)?.value ?? '';
-    });
-    await control.selectOption(value);
-    return;
-  }
-  await clickElement(control);
-  const option = page.getByRole('option').first();
-  await expect(option).toBeVisible();
-  await clickElement(option);
-}
-
-async function openRowAction(row: Locator, name: string) {
-  await row.getByRole('button', { name: 'Actions' }).click();
-  await row.page().getByRole('menuitem', { name, exact: true }).click();
-}
-
-async function acceptNextDialog(page: Page) {
-  page.once('dialog', async (dialog) => {
-    await dialog.accept();
-  });
-}
-
-async function clickElement(locator: Locator) {
-  await locator.evaluate((element) => {
-    if (element instanceof HTMLElement) element.click();
-  });
+async function confirmDialog(page: Page, name: string) {
+  await page.getByRole('alertdialog').getByRole('button', { name }).click();
 }
 
 async function addAdminSessionCookies(page: Page, servers: TestServers) {
@@ -182,46 +123,57 @@ test.describe('Admin - user key management UI', () => {
     const issuer = `https://${domain}`;
 
     await page.goto(`${servers.adminUrl}/federation`);
-    await expect(page.getByRole('heading', { name: 'Federation Connections' })).toBeVisible();
-    await page.getByRole('button', { name: 'New Connection' }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { name: 'New Federation Connection' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Federation' })).toBeVisible();
+    await page.getByRole('button', { name: 'New connection' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'New connection' });
 
-    await fillField(dialog, 'Name', name);
-    await selectFirstFieldOption(dialog, page, 'Organization *');
-    await fillField(dialog, 'Issuer', issuer);
-    await fillField(dialog, 'Client ID', `client-${suffix}`);
-    await fillField(dialog, 'Client Secret', `secret-${suffix}`);
-    await fillField(dialog, 'Authorization Endpoint', `${issuer}/authorize`);
-    await fillField(dialog, 'Token Endpoint', `${issuer}/token`);
-    await fillField(dialog, 'JWKS URI', `${issuer}/jwks`);
-    await fillField(dialog, 'Domains', domain);
-    await selectField(dialog, page, 'Account Linking', 'Verified email');
-    await selectField(dialog, page, 'JIT User Creation', 'Require existing user link');
-    await selectField(dialog, page, 'SCIM Pre-provisioning', 'Required');
-    await selectField(dialog, page, 'ZK Password Setup', 'Require password envelope');
-    await selectField(dialog, page, 'Passkey PRF Unlock', 'Disabled');
-    await selectField(dialog, page, 'Trusted-device Approval', 'Disabled');
-    await selectField(dialog, page, 'Non-ZK Key Setup Bypass', 'Require key setup for all sign-ins');
-    await clickElement(dialog.getByRole('button', { name: 'Create' }));
+    await dialog.getByLabel('Name', { exact: true }).fill(name);
+    await chooseFirstOrganization(dialog, page);
+    await dialog.getByLabel('Issuer').fill(issuer);
+    await dialog.getByLabel('Client ID').fill(`client-${suffix}`);
+    await dialog.getByLabel('Client secret', { exact: true }).fill(`secret-${suffix}`);
+    await dialog.getByLabel('Email domains').fill(domain);
+    await dialog.getByText('Endpoints', { exact: true }).click();
+    await dialog.getByLabel('Authorization endpoint').fill(`${issuer}/authorize`);
+    await dialog.getByLabel('Token endpoint').fill(`${issuer}/token`);
+    await dialog.getByLabel('JWKS URI').fill(`${issuer}/jwks`);
+    await dialog.getByText('Accounts and encryption', { exact: true }).click();
+    await dialog.getByRole('checkbox', { name: /Create accounts at first sign-in/ }).uncheck();
+    await dialog.getByRole('checkbox', { name: /Only allow people added through SCIM/ }).check();
+    await dialog.getByRole('checkbox', { name: /Require a password for encrypted data/ }).check();
+    await dialog.getByRole('checkbox', { name: /Allow passkeys to unlock/ }).uncheck();
+    const createRequest = page.waitForRequest(
+      (request) => request.method() === 'POST' && request.url().endsWith('/federation/connections')
+    );
+    await dialog.getByRole('button', { name: 'Create connection' }).click();
+    const createPayload = (await createRequest).postDataJSON();
+    expect(createPayload.accountLinkingPolicy).toBe('email_verified');
+    expect(createPayload.metadata.darkauth_policy).toEqual({
+      jitProvisioning: false,
+      requireScimPreProvisioning: true,
+      requirePasswordForZk: true,
+      allowPasskeyPrf: false,
+      allowTrustedDeviceApproval: true,
+      allowNonZkKeySetupBypass: true,
+    });
 
     const row = page.locator('tbody tr', { hasText: name }).first();
     await expect(row).toBeVisible();
-    await page.getByPlaceholder('user@example.com').fill(`user@${domain}`);
-    await page.getByRole('button', { name: 'Preview' }).click();
-    await expect(page.getByText(`${name} (${issuer})`, { exact: true })).toBeVisible();
+    await page.getByLabel('Email address to check').fill(`user@${domain}`);
+    await page.getByRole('button', { name: 'Check' }).click();
+    await expect(page.getByText(`They sign in with ${name}.`)).toBeVisible();
 
-    await row.locator('button').first().click();
-    const editDialog = page.getByRole('dialog');
-    await expect(editDialog.getByRole('heading', { name: 'Edit Federation Connection' })).toBeVisible();
-    await fillField(editDialog, 'Name', updatedName);
-    await selectField(editDialog, page, 'Status', 'Disabled');
-    await clickElement(editDialog.getByRole('button', { name: 'Save' }));
+    await row.getByRole('button', { name, exact: true }).click();
+    const editDialog = page.getByRole('dialog', { name: 'Edit connection' });
+    await editDialog.getByLabel('Name', { exact: true }).fill(updatedName);
+    await editDialog.getByRole('checkbox', { name: /^Enabled/ }).uncheck();
+    await editDialog.getByRole('button', { name: 'Save changes' }).click();
     const updatedRow = page.locator('tbody tr', { hasText: updatedName }).first();
     await expect(updatedRow).toContainText('Disabled');
 
-    await acceptNextDialog(page);
-    await openRowAction(updatedRow, 'Delete');
+    await updatedRow.getByRole('button', { name: /^Actions for/ }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await confirmDialog(page, 'Delete connection');
     await expect(page.locator('tbody tr', { hasText: updatedName })).toHaveCount(0);
   });
 
@@ -229,19 +181,20 @@ test.describe('Admin - user key management UI', () => {
     const tokenName = `SCIM ${uniqueId('token')}`;
 
     await page.goto(`${servers.adminUrl}/scim`);
-    await expect(page.getByRole('heading', { name: 'SCIM Tokens' })).toBeVisible();
-    await page.getByRole('button', { name: 'New Token' }).click();
+    await expect(page.getByRole('heading', { name: 'SCIM tokens' })).toBeVisible();
+    await page.getByRole('button', { name: 'New token' }).first().click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { name: 'Create SCIM Token' })).toBeVisible();
-    await selectFirstFieldOption(dialog, page, 'Organization *');
-    await fillField(dialog, 'Name', tokenName);
-    await dialog.getByRole('button', { name: 'Create' }).click();
-    await expect(page.getByText('Copy this SCIM bearer token now')).toBeVisible();
-    await expect(page.locator('input[readonly]').filter({ hasText: '' }).first()).toHaveValue(/.+/);
+    await dialog.getByLabel('Name', { exact: true }).fill(tokenName);
+    await chooseFirstOrganization(dialog, page);
+    await dialog.getByRole('button', { name: 'Create token' }).click();
+    await expect(page.getByRole('dialog', { name: 'Copy this token now' })).toContainText(
+      /da_scim_\S{20,}/
+    );
+    await dialog.getByRole('button', { name: 'Done' }).click();
     const row = page.locator('tbody tr', { hasText: tokenName }).first();
     await expect(row).toContainText('Active');
-    await acceptNextDialog(page);
-    await openRowAction(row, 'Revoke');
+    await row.getByRole('button', { name: `Revoke ${tokenName}` }).click();
+    await confirmDialog(page, 'Revoke token');
     await expect(row).toContainText('Revoked');
   });
 
@@ -319,50 +272,51 @@ test.describe('Admin - user key management UI', () => {
     });
 
     await page.goto(`${servers.adminUrl}/clients/new`);
-    await expect(page.getByRole('heading', { name: 'Create Client' })).toBeVisible();
-    await fillField(page, 'Client ID', clientId);
-    await fillField(page, 'Name', 'Admin UI Key Delivery Client');
-    await page.getByRole('tab', { name: 'OAuth' }).click();
-    const scopeKeyInput = page.getByPlaceholder('openid').first();
+    await expect(page.getByRole('heading', { name: 'New client' })).toBeVisible();
+    await page.getByLabel('Name', { exact: true }).fill('Admin UI Key Delivery Client');
+    await expect(page.getByLabel('Client ID')).toHaveValue('admin-ui-key-delivery-client');
+    await page.getByLabel('Client ID').fill(clientId);
+    await page.getByRole('tab', { name: 'Sign-in' }).click();
+    const scopeKeyInput = page.getByRole('textbox', { name: 'Scope 1', exact: true });
     await scopeKeyInput.fill('custom-scope');
     await expect(scopeKeyInput).toBeFocused();
     await page.keyboard.type('-extra');
     await expect(scopeKeyInput).toHaveValue('custom-scope-extra');
-    await page.getByRole('tab', { name: 'Security' }).click();
-    await selectField(page, page, 'ZK Delivery', 'fragment-jwe');
-    await selectField(page, page, 'ZK Required', 'Yes');
-    await selectField(page, page, 'Key Delivery Version', 'v1-drk');
-    await expect(field(page, 'Delivered Key Kind').locator('input')).toHaveValue('root_key');
-    await selectField(page, page, 'Client Key Scope', 'Account scoped');
+    await page.getByRole('tab', { name: 'Encryption' }).click();
+    await page.getByRole('checkbox', { name: 'Send an encrypted app key' }).check();
+    await page.getByRole('checkbox', { name: /Refuse sign-in without a key/ }).check();
+    await page.getByRole('radio', { name: /Main key/ }).click();
+    await page.getByRole('radio', { name: /Account/ }).click();
     const createResponse = page.waitForResponse(
       (response) =>
         response.url().includes('/admin/clients') && response.request().method() === 'POST'
     );
-    await page.getByRole('button', { name: 'Create' }).click();
+    await page.getByRole('button', { name: 'Create client' }).click();
     const response = await createResponse;
     expect(response.ok()).toBeTruthy();
   });
 
   test('shows user key status and revokes unlock records', async ({ page }) => {
     await page.goto(`${servers.adminUrl}/users/${encodeURIComponent(keyedUserSub)}`);
-    await expect(page.getByRole('heading', { name: 'Edit User' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Key Status' })).toBeVisible();
-    await expect(field(page, 'Key State').locator('input')).toHaveValue('locked');
-    await expect(field(page, 'Active Envelopes').locator('input')).toHaveValue('2');
-    await expect(field(page, 'Trusted Devices').locator('input')).toHaveValue('1');
+    await expect(page.getByRole('heading', { name: 'Keyed User' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Encryption keys' })).toBeVisible();
 
-    const passwordEnvelopeRow = page.locator('tbody tr', { hasText: 'password' }).first();
+    const passwordEnvelopeRow = page
+      .getByRole('region', { name: 'Unlock methods' })
+      .locator('tbody tr', { hasText: 'Password' })
+      .first();
     await expect(passwordEnvelopeRow).toContainText('Active');
-    await acceptNextDialog(page);
-    await passwordEnvelopeRow.getByRole('button', { name: 'Revoke' }).click();
+    await passwordEnvelopeRow.getByRole('button', { name: /Revoke/ }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: /Revoke/ }).click();
     await expect(passwordEnvelopeRow).toContainText('Revoked');
-    await expect(field(page, 'Active Envelopes').locator('input')).toHaveValue('1');
 
-    const deviceRow = page.locator('tbody tr', { hasText: 'Browser E2E' }).first();
+    const deviceRow = page
+      .getByRole('region', { name: 'Trusted devices' })
+      .locator('tbody tr', { hasText: 'Browser E2E' })
+      .first();
     await expect(deviceRow).toContainText('Active');
-    await acceptNextDialog(page);
-    await deviceRow.getByRole('button', { name: 'Revoke' }).click();
+    await deviceRow.getByRole('button', { name: /Revoke/ }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: /Revoke/ }).click();
     await expect(deviceRow).toContainText('Revoked');
-    await expect(field(page, 'Trusted Devices').locator('input')).toHaveValue('0');
   });
 });

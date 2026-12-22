@@ -1,0 +1,70 @@
+.color {
+  display: flex;
+  align-items: center;
+  gap: var(--da-space-2);
+}
+
+.swatch {
+  flex: none;
+  width: var(--da-control-standard);
+  height: var(--da-control-standard);
+  padding: 0.25rem;
+  border: 1px solid var(--da-color-input-border);
+  border-radius: var(--da-control-radius);
+  background: var(--da-color-input-bg);
+  cursor: pointer;
+}
+
+.swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: calc(var(--da-control-radius) - 0.25rem);
+}
+
+.swatch:focus-visible {
+  outline: 2px solid var(--da-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.file {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--da-space-2);
+  min-height: 2.25rem;
+  padding: 0 var(--da-space-3);
+  border: 1px solid var(--da-color-input-border);
+  border-radius: var(--da-control-radius);
+  background: var(--da-color-surface);
+  color: var(--da-color-text);
+  font-size: var(--da-font-sm);
+  font-weight: var(--da-font-weight-medium);
+  cursor: pointer;
+}
+
+.file:hover {
+  background: var(--da-color-surface-raised);
+}
+
+.file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file:focus-within {
+  outline: 2px solid var(--da-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

@@ -27,7 +27,7 @@ export async function ensureAdminDashboard(
   attachConsoleLogging(page, options?.label ?? 'admin');
   await establishAdminSession(page.context(), servers, admin);
   await page.goto(`${servers.adminUrl}/`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: 'Admin Dashboard', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible({
     timeout: 15000,
   });
   await waitForScreenshotReady(page);
@@ -39,13 +39,9 @@ async function waitForScreenshotReady(page: Page): Promise<void> {
   if (!version) return;
   const normalized = version.replace(/^v/i, '');
   const changelog = page.getByTestId('dashboard-changelog');
-  await expect(changelog.getByText(new RegExp(`^v?${escapeRegExp(normalized)}$`))).toBeVisible({
+  await expect(changelog.getByText(`In this version (${normalized})`)).toBeVisible({
     timeout: 15000,
   });
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export async function ensureSelfRegistrationEnabled(

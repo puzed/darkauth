@@ -98,9 +98,9 @@ test.describe('Authentication - Login', () => {
     });
     await page.goto(`${servers.adminUrl}/`);
     await expect(
-      page.getByRole('heading', { name: 'Admin Dashboard', exact: true })
+      page.getByRole('heading', { name: 'Dashboard', exact: true })
     ).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('Overview of activity and system health')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'Health' })).toBeVisible({ timeout: 15000 });
   });
   
   test('admin cannot login with correct email but wrong password', async ({ page }) => {

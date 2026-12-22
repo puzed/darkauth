@@ -13,17 +13,22 @@ import {
   AuthShell,
   Badge,
   Button,
+  CellText,
   Checkbox,
   CodeInput,
+  ColorInput,
   type Column,
+  Combobox,
   ConfirmProvider,
   Copyable,
   DataTable,
   DetailList,
   Dialog,
+  Disclosure,
   EmptyState,
   Field,
   FieldGrid,
+  FileInput,
   Form,
   Input,
   LoadingState,
@@ -194,6 +199,8 @@ function Forms() {
   const [checked, setChecked] = useState(true);
   const [organization, setOrganization] = useState("acme");
   const [kind, setKind] = useState("web");
+  const [color, setColor] = useState("#6600cc");
+  const [person, setPerson] = useState("");
   return (
     <Page>
       <PageHeader
@@ -229,6 +236,29 @@ function Forms() {
               <Input readOnly value="demo-client" />
             </Field>
           </FieldGrid>
+          <Field label="Owner">
+            <Combobox
+              value={person}
+              onValueChange={setPerson}
+              placeholder="Choose a person"
+              searchLabel="Search people"
+              emptyLabel="No people match"
+              options={people.map(({ id, name, email }) => ({
+                value: id,
+                label: name,
+                detail: email,
+              }))}
+            />
+          </Field>
+          <div className={styles.row}>
+            <ColorInput label="Brand color" value={color} onValueChange={setColor} />
+            <FileInput accept="image/*" onFile={(file) => toast({ title: file.name })}>
+              Choose logo
+            </FileInput>
+          </div>
+          <Disclosure title="Advanced" description="Settings most people never change">
+            Hidden until someone asks for it.
+          </Disclosure>
           <Field label="Notes" optional>
             <Textarea />
           </Field>
@@ -327,8 +357,12 @@ const people: Person[] = [
   { id: "3", name: "Grace Hopper", email: "grace@example.com", status: "Invited" },
 ];
 const personColumns: Array<Column<Person>> = [
-  { key: "name", header: "Name", sortable: true, cell: (person) => person.name },
-  { key: "email", header: "Email", secondary: true, cell: (person) => person.email },
+  {
+    key: "name",
+    header: "Name",
+    sortable: true,
+    cell: (person) => <CellText title={person.name} detail={person.email} />,
+  },
   {
     key: "status",
     header: "Status",
@@ -347,7 +381,7 @@ function Data() {
     .sort((a, b) => a.name.localeCompare(b.name) * (order === "asc" ? 1 : -1));
   return (
     <Page>
-      <PageHeader title="Data" description="Lists, details and tabs." />
+      <PageHeader title="Data" count={people.length} description="Lists, details and tabs." />
       <Toolbar search={search} onSearchChange={setSearch} searchLabel="Search people" />
       <Section title="People" flush>
         <DataTable

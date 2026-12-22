@@ -1,0 +1,24 @@
+.inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--da-space-2);
+}
+
+.wrap {
+  display: inline-block;
+  min-width: 14rem;
+  max-width: 32rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.filter {
+  flex: 0 1 11rem;
+}
+
+@media (max-width: 640px) {
+  .filter {
+    flex: 1 1 9rem;
+  }
+}

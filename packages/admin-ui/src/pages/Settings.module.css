@@ -1,0 +1,8 @@
+.number {
+  max-width: 20rem;
+}
+
+.code {
+  font-family: var(--font-mono);
+  font-size: var(--da-font-sm);
+}

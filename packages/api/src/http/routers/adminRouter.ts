@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { deleteAdminUserOtp, getAdminUserOtp } from "../../controllers/admin/adminOtp.ts";
 import { createAdminUserController } from "../../controllers/admin/adminUserCreate.ts";
 import { deleteAdminUserController } from "../../controllers/admin/adminUserDelete.ts";
+import { getAdminUserController } from "../../controllers/admin/adminUserGet.ts";
 import { postAdminUserPasswordReset } from "../../controllers/admin/adminUserPasswordReset.ts";
 import { postAdminUserPasswordSetFinish } from "../../controllers/admin/adminUserPasswordSetFinish.ts";
 import { postAdminUserPasswordSetStart } from "../../controllers/admin/adminUserPasswordSetStart.ts";
@@ -81,6 +82,7 @@ import { getSettings } from "../../controllers/admin/settings.ts";
 import { updateSettings } from "../../controllers/admin/settingsUpdate.ts";
 import { createUser } from "../../controllers/admin/userCreate.ts";
 import { deleteUser } from "../../controllers/admin/userDelete.ts";
+import { getUser } from "../../controllers/admin/userGet.ts";
 import {
   deleteUserKeyEnvelope,
   deleteUserTrustedDevice,
@@ -185,6 +187,8 @@ export function createAdminRouter(context: Context) {
       const userMatch = pathname.match(/^\/admin\/users\/([^/]+)$/);
       if (userMatch) {
         const userSub = userMatch[1];
+        if (method === "GET")
+          return await getUser(context, request, response, decodeURIComponent(userSub as string));
         if (method === "PUT")
           return await updateUser(context, request, response, userSub as string);
         if (method === "DELETE")
@@ -413,6 +417,8 @@ export function createAdminRouter(context: Context) {
       const adminUserMatch = pathname.match(/^\/admin\/admin-users\/([^/]+)$/);
       if (adminUserMatch) {
         const adminId = adminUserMatch[1];
+        if (method === "GET")
+          return await getAdminUserController(context, request, response, adminId as string);
         if (method === "PUT")
           return await updateAdminUserController(context, request, response, adminId as string);
         if (method === "DELETE")

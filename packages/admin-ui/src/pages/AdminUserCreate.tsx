@@ -1,143 +1,74 @@
-import { useId, useState } from "react";
-import { useNavigate } from "react-router";
-import FormActions from "@/components/layout/form-actions";
-import { FormGrid } from "@/components/layout/form-grid";
-import PageHeader from "@/components/layout/page-header";
-import MutedText from "@/components/text/muted-text";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { useToast } from "@/hooks/use-toast";
+import { ActionBar, Alert, Button, Form, Page, PageHeader, Section, toast } from "@DarkAuth/ui";
+import { type FormEvent, useState } from "react";
+import { Link, useNavigate } from "react-router";
+import AdminUserFields, {
+  type AdminUserDraft,
+  adminUserDraftError,
+} from "@/components/AdminUserFields";
+import BackLink from "@/components/BackLink";
+import TemporaryPasswordDialog, {
+  type TemporaryPasswordTarget,
+} from "@/components/TemporaryPasswordDialog";
+import { errorMessage } from "@/lib/attempt";
 import adminApiService from "@/services/api";
+import { generatePassword, setAdminPassword } from "@/services/passwords";
 
 export default function AdminUserCreate() {
   const navigate = useNavigate();
-  const { toast } = useToast();
-  const emailId = useId();
-  const nameId = useId();
-  const roleId = useId();
-  const [loading, setLoading] = useState(false);
-  const [formData, setFormData] = useState({
-    email: "",
-    name: "",
-    role: "read" as "read" | "write",
-  });
+  const [draft, setDraft] = useState<AdminUserDraft>({ email: "", name: "", role: "read" });
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [created, setCreated] = useState<TemporaryPasswordTarget | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!formData.email || !formData.name) {
-      toast({
-        title: "Error",
-        description: "Please fill in all required fields",
-        variant: "destructive",
-      });
-      return;
-    }
-
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const draftError = adminUserDraftError(draft);
+    setError(draftError);
+    if (draftError) return;
+    setSubmitting(true);
     try {
-      setLoading(true);
-      await adminApiService.createAdminUser(formData);
-      toast({
-        title: "Success",
-        description: "Admin user created successfully",
-      });
-      navigate("/settings/admin-users");
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: error instanceof Error ? error.message : "Failed to create admin user",
-        variant: "destructive",
-      });
+      const admin = await adminApiService.createAdminUser(draft);
+      try {
+        const password = generatePassword();
+        await setAdminPassword(admin.id, password);
+        setCreated({ name: admin.email, password });
+      } catch {
+        toast({
+          title: "Admin added without a password",
+          description: "Set a temporary password from the list.",
+          tone: "warning",
+        });
+        navigate("/settings/admin-users");
+      }
+    } catch (createError) {
+      setError(errorMessage(createError));
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <div>
-      <PageHeader title="Create Admin User" subtitle="Add a new administrator account" />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Admin User Details</CardTitle>
-          <CardDescription>
-            Create a new admin user. They will need to set their password on first login.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit}>
-            <FormGrid>
-              <div>
-                <Label htmlFor={emailId}>Email *</Label>
-                <Input
-                  id={emailId}
-                  type="email"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  placeholder="admin@example.com"
-                  required
-                />
-              </div>
-
-              <div>
-                <Label htmlFor={nameId}>Name *</Label>
-                <Input
-                  id={nameId}
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="John Doe"
-                  required
-                />
-              </div>
-
-              <div>
-                <Label htmlFor={roleId}>Role *</Label>
-                <Select
-                  value={formData.role}
-                  onValueChange={(value: "read" | "write") =>
-                    setFormData({ ...formData, role: value })
-                  }
-                >
-                  <SelectTrigger id={roleId}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="read">Read Only</SelectItem>
-                    <SelectItem value="write">Write Access</SelectItem>
-                  </SelectContent>
-                </Select>
-                <MutedText size="xs" spacing="xs">
-                  {formData.role === "write"
-                    ? "Can view and modify all settings and data"
-                    : "Can only view data, cannot make changes"}
-                </MutedText>
-              </div>
-            </FormGrid>
-
-            <FormActions align="start" withMargin>
-              <Button type="submit" disabled={loading}>
-                {loading ? "Creating..." : "Create Admin User"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => navigate("/settings/admin-users")}
-              >
-                Cancel
-              </Button>
-            </FormActions>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+    <Page narrow>
+      <PageHeader
+        back={<BackLink to="/settings/admin-users">Admin users</BackLink>}
+        title="Add admin"
+        description="You get a temporary password to share with them."
+      />
+      <Section>
+        <Form onSubmit={create}>
+          {error && <Alert tone="danger">{error}</Alert>}
+          <AdminUserFields draft={draft} onChange={setDraft} disabled={submitting} />
+          <ActionBar>
+            <Button variant="secondary" asChild>
+              <Link to="/settings/admin-users">Cancel</Link>
+            </Button>
+            <Button type="submit" loading={submitting}>
+              Add admin
+            </Button>
+          </ActionBar>
+        </Form>
+      </Section>
+      <TemporaryPasswordDialog target={created} onClose={() => navigate("/settings/admin-users")} />
+    </Page>
   );
 }

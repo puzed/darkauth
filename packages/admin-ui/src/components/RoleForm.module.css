@@ -1,0 +1,11 @@
+.permissions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: var(--da-space-4) var(--da-space-6);
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin: 0;
+  color: var(--da-color-text-muted);
+}

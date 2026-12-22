@@ -1,18 +1,5 @@
-.member {
-  display: grid;
-  overflow-wrap: anywhere;
-}
-
-.member strong {
-  font-weight: var(--da-font-weight-medium);
-}
-
-.member span,
 .text {
   color: var(--da-color-text-muted);
-}
-
-.text {
   margin: 0 0 var(--da-space-4);
 }
 

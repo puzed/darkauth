@@ -21,6 +21,7 @@ type BrandingConfig = {
 declare global {
   interface Window {
     __APP_CONFIG__?: {
+      issuer?: string;
       branding?: BrandingConfig;
       features?: {
         selfRegistrationEnabled?: boolean;

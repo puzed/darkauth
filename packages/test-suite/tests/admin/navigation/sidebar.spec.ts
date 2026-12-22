@@ -32,15 +32,18 @@ test.describe('Admin - Sidebar Navigation', () => {
   test('shows grouped admin navigation with current version', async ({ page }) => {
     await ensureAdminDashboard(page, servers, adminCred);
 
-    await expect(page.locator('span[class*="versionBadge"]')).toHaveText(/^v\d+\.\d+\.\d+/);
-    await expect(page.getByText('Admin Portal', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Admin panel v\d+\.\d+\.\d+/)).toBeVisible();
 
-    const groups = page.locator('div[class*="navGroup"]').filter({ has: page.locator('a') });
-    await expect(groups).toHaveCount(4);
-    await expect(groups.nth(0)).toContainText(/Main[\s\S]*Dashboard/);
-    await expect(groups.nth(1)).toContainText(/Identity[\s\S]*Users[\s\S]*Organizations[\s\S]*Roles[\s\S]*Permissions/);
-    await expect(groups.nth(2)).toContainText(/OAuth[\s\S]*Clients[\s\S]*Federation[\s\S]*SCIM Tokens[\s\S]*Signing Keys/);
-    await expect(groups.nth(3)).toContainText(/Settings[\s\S]*Admin Users[\s\S]*Audit Logs[\s\S]*Branding[\s\S]*Email Templates[\s\S]*Settings/);
+    const navigation = page.getByRole('navigation').first();
+    await expect(navigation).toContainText(
+      /Dashboard[\s\S]*Identity[\s\S]*Users[\s\S]*Organizations[\s\S]*Roles[\s\S]*Permissions/
+    );
+    await expect(navigation).toContainText(
+      /Apps and sign-in[\s\S]*Clients[\s\S]*Federation[\s\S]*SCIM Tokens[\s\S]*Signing Keys/
+    );
+    await expect(navigation).toContainText(
+      /System[\s\S]*Admin Users[\s\S]*Audit Logs[\s\S]*Branding[\s\S]*Email Templates[\s\S]*Settings/
+    );
 
     await expect(page.getByRole('link', { name: 'Signing Keys' })).toHaveAttribute(
       'href',

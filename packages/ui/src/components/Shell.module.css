@@ -231,10 +231,6 @@
   border-top: 1px solid var(--da-color-border);
 }
 
-.sidebarFooter .account {
-  width: 100%;
-}
-
 .main {
   width: var(--da-page-rail);
   padding: var(--da-space-6) 0 var(--da-space-12);
@@ -257,6 +253,10 @@
   font-size: var(--da-font-sm);
   text-align: left;
   cursor: pointer;
+}
+
+.sidebarFooter .account {
+  width: 100%;
 }
 
 .account:hover,

@@ -1,18 +1,41 @@
-.tabsRoot {
+.scopes {
+  display: grid;
+  gap: var(--da-space-3);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.scopes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: var(--da-space-2);
+}
+
+.icon {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--da-space-4);
 }
 
-.tabCard {
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-  border-top: none;
+.icon > input {
+  width: 6rem;
 }
 
-@media (max-width: 768px) {
-  .tabCard {
-    border-top-left-radius: 0.75rem;
-    border-top-right-radius: 0.75rem;
-    border-top: 1px solid hsl(var(--border));
+.icon img {
+  width: 2.5rem;
+  height: 2.5rem;
+  object-fit: contain;
+}
+
+@media (max-width: 640px) {
+  .scopes li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .scopes li > :nth-child(2) {
+    grid-row: 2;
   }
 }

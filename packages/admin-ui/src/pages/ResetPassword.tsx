@@ -1,20 +1,27 @@
-import { Button, Field, Form, PasswordInput } from "@DarkAuth/ui";
+import {
+  ActionBar,
+  Button,
+  Field,
+  Form,
+  Page,
+  PageHeader,
+  PasswordInput,
+  Section,
+  toast,
+} from "@DarkAuth/ui";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import AuthFrame from "@/components/AuthFrame";
-import { useToast } from "@/hooks/use-toast";
 import adminApiService from "@/services/api";
 import { sha256Base64Url } from "@/services/hash";
 import adminOpaqueService from "@/services/opaque";
 
-export default function ResetPassword() {
+export default function ResetPassword({ forced = false }: { forced?: boolean }) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [email, setEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [forced, setForced] = useState(false);
-  const { toast } = useToast();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -22,7 +29,6 @@ export default function ResetPassword() {
       try {
         const s = await adminApiService.getAdminSession();
         if (s?.email) setEmail(s.email);
-        setForced(!!s?.passwordResetRequired);
       } catch {}
     })();
   }, []);
@@ -72,7 +78,7 @@ export default function ResetPassword() {
       );
       const exportKeyHash = await sha256Base64Url(finish.passwordKey);
       await adminApiService.adminPasswordChangeFinish(finish.request, exportKeyHash);
-      toast({ title: "Password updated" });
+      toast({ title: "Password updated", tone: "success" });
       await adminApiService.getAdminSession();
       window.location.href = "/";
     } catch (e) {
@@ -82,55 +88,70 @@ export default function ResetPassword() {
     }
   };
 
+  const fields = (
+    <>
+      <Field label="New password" required>
+        <PasswordInput
+          name="password"
+          value={password}
+          onChange={(event) => {
+            setPassword(event.target.value);
+            setError(null);
+          }}
+          placeholder="Enter a new password"
+          disabled={submitting}
+          autoComplete="new-password"
+        />
+      </Field>
+      <Field label="Confirm password" error={error} required>
+        <PasswordInput
+          name="confirmPassword"
+          value={confirm}
+          onChange={(event) => {
+            setConfirm(event.target.value);
+            setError(null);
+          }}
+          placeholder="Enter it again"
+          disabled={submitting}
+          autoComplete="new-password"
+        />
+      </Field>
+    </>
+  );
+  const submitButton = (
+    <Button type="submit" fullWidth={forced} loading={submitting}>
+      Update password
+    </Button>
+  );
+
+  if (forced) {
+    return (
+      <AuthFrame
+        title="Choose a new password"
+        description="You need a new password before you can continue."
+      >
+        <Form onSubmit={submit}>
+          {fields}
+          {submitButton}
+        </Form>
+      </AuthFrame>
+    );
+  }
+
   return (
-    <AuthFrame
-      title={forced ? "Password reset required" : "Change password"}
-      description={forced ? "Set a new password to continue" : "Update your password"}
-    >
-      <Form onSubmit={submit}>
-        <Field label="New password" required>
-          <PasswordInput
-            name="password"
-            value={password}
-            onChange={(event) => {
-              setPassword(event.target.value);
-              setError(null);
-            }}
-            placeholder="Enter a new password"
-            disabled={submitting}
-            autoComplete="new-password"
-          />
-        </Field>
-        <Field label="Confirm password" error={error} required>
-          <PasswordInput
-            name="confirmPassword"
-            value={confirm}
-            onChange={(event) => {
-              setConfirm(event.target.value);
-              setError(null);
-            }}
-            placeholder="Enter it again"
-            disabled={submitting}
-            autoComplete="new-password"
-          />
-        </Field>
-        <Button type="submit" fullWidth loading={submitting}>
-          {submitting ? "Updating..." : "Update password"}
-        </Button>
-        {!forced && (
-          <Button
-            variant="secondary"
-            fullWidth
-            disabled={submitting}
-            onClick={() => {
-              if (window.history.length > 1) navigate(-1);
-              else navigate("/");
-            }}
-          >
-            Cancel
-          </Button>
-        )}
-      </Form>
-    </AuthFrame>
+    <Page narrow>
+      <PageHeader title="Change password" description="For your own admin account." />
+      <Section>
+        <Form onSubmit={submit}>
+          {fields}
+          <ActionBar>
+            <Button variant="secondary" disabled={submitting} onClick={() => navigate("/")}>
+              Cancel
+            </Button>
+            {submitButton}
+          </ActionBar>
+        </Form>
+      </Section>
+    </Page>
   );
 }

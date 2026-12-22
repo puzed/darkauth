@@ -3,6 +3,7 @@ import {
   Alert,
   Badge,
   Button,
+  CellText,
   Checkbox,
   DataTable,
   DetailList,
@@ -306,13 +307,10 @@ export default function OrganizationDetail({
               key: "member",
               header: "Member",
               cell: (member) => (
-                <div className={styles.member}>
-                  <strong>
-                    {memberName(member)}
-                    {member.userSub === sessionData.sub ? " (you)" : ""}
-                  </strong>
-                  {member.email && member.name ? <span>{member.email}</span> : null}
-                </div>
+                <CellText
+                  title={`${memberName(member)}${member.userSub === sessionData.sub ? " (you)" : ""}`}
+                  detail={member.name ? member.email : undefined}
+                />
               ),
             },
             {

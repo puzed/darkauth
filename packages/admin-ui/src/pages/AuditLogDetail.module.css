@@ -1,0 +1,12 @@
+.data {
+  max-height: 24rem;
+  padding: var(--da-space-4);
+  margin: 0;
+  overflow: auto;
+  border-radius: var(--da-radius-md);
+  background: var(--da-color-surface-raised);
+  font-family: var(--font-mono);
+  font-size: var(--da-font-sm);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

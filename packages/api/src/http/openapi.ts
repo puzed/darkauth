@@ -2,6 +2,7 @@ import { toJSONSchema, z } from "zod/v4";
 import { deleteAdminUserOtpSchema, getAdminUserOtpSchema } from "../controllers/admin/adminOtp.ts";
 import { schema as adminAdminUserCreateSchema } from "../controllers/admin/adminUserCreate.ts";
 import { schema as adminAdminUserDeleteSchema } from "../controllers/admin/adminUserDelete.ts";
+import { schema as adminAdminUserGetSchema } from "../controllers/admin/adminUserGet.ts";
 import { schema as adminAdminUserPasswordResetSchema } from "../controllers/admin/adminUserPasswordReset.ts";
 import { schema as adminAdminUserPasswordSetFinishSchema } from "../controllers/admin/adminUserPasswordSetFinish.ts";
 import { schema as adminAdminUserPasswordSetStartSchema } from "../controllers/admin/adminUserPasswordSetStart.ts";
@@ -69,6 +70,7 @@ import { schema as adminSettingsSchema } from "../controllers/admin/settings.ts"
 import { schema as adminSettingsUpdateSchema } from "../controllers/admin/settingsUpdate.ts";
 import { schema as adminUserCreateSchema } from "../controllers/admin/userCreate.ts";
 import { schema as adminUserDeleteSchema } from "../controllers/admin/userDelete.ts";
+import { schema as adminUserGetSchema } from "../controllers/admin/userGet.ts";
 import {
   deleteUserKeyEnvelopeSchema as adminUserKeyEnvelopeDeleteSchema,
   getUserKeyStatusSchema as adminUserKeyStatusSchema,
@@ -212,6 +214,7 @@ const documentedSchemas: ControllerSchema[] = [
   postAdminOtpResetSchema,
   adminAdminUsersSchema,
   adminAdminUserCreateSchema,
+  adminAdminUserGetSchema,
   adminAdminUserUpdateSchema,
   adminAdminUserDeleteSchema,
   adminAdminUserPasswordSetStartSchema,
@@ -259,6 +262,7 @@ const documentedSchemas: ControllerSchema[] = [
   adminEmailTemplatesGetSchema,
   adminEmailTemplatesPutSchema,
   adminUserCreateSchema,
+  adminUserGetSchema,
   adminUserUpdateSchema,
   adminUserDeleteSchema,
   adminUsersSchema,

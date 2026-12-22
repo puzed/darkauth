@@ -1,29 +1,10 @@
 import { setSiteTitle } from "@DarkAuth/ui";
 import { getTheme } from "@DarkAuth/ui/theme";
 
-type AdminBrandingConfig = {
-  identity?: { title?: string; tagline?: string };
-  colors?: Record<string, string>;
-  colorsDark?: Record<string, string>;
-  logoUrl?: string | null;
-  logoUrlDark?: string | null;
-  faviconUrl?: string | null;
-  faviconUrlDark?: string | null;
-  customCssUrl?: string | null;
-};
-
-declare global {
-  interface Window {
-    __APP_CONFIG__?: {
-      branding?: AdminBrandingConfig;
-    };
-  }
-}
-
 const FALLBACK_TITLE = "DarkAuth";
 const FALLBACK_LOGO_URL = "/favicon.svg";
 
-function getBranding(): AdminBrandingConfig | undefined {
+function getBranding() {
   return window.__APP_CONFIG__?.branding;
 }
 

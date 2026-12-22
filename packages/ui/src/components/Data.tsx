@@ -69,7 +69,10 @@ export function DataTable<Row>({
       </Alert>
     );
   }
-  if (!loading && rows.length === 0) return empty ?? <EmptyState title="Nothing here yet" />;
+  if (!loading && rows.length === 0) {
+    if (typeof empty === "string") return <EmptyState title={empty} />;
+    return empty ?? <EmptyState title="Nothing here yet" />;
+  }
 
   return (
     <section className={styles.scroll} aria-label={label} aria-busy={loading || undefined}>
@@ -144,6 +147,15 @@ export function DataTable<Row>({
         </tbody>
       </table>
     </section>
+  );
+}
+
+export function CellText({ title, detail }: { title: ReactNode; detail?: ReactNode }) {
+  return (
+    <div className={styles.cellText}>
+      <span className={styles.cellTitle}>{title}</span>
+      {detail && <span className={styles.cellDetail}>{detail}</span>}
+    </div>
   );
 }
 

@@ -663,7 +663,7 @@ class AdminApiService {
   // Password change (self)
   async adminPasswordChangeStart(
     requestB64Url: string
-  ): Promise<{ message: string; serverPublicKey: string }> {
+  ): Promise<{ message: string; serverPublicKey: string; identityU: string }> {
     return this.request("/password/change/start", {
       method: "POST",
       body: JSON.stringify({ request: requestB64Url }),
@@ -737,9 +737,21 @@ class AdminApiService {
   }
 
   // Users Management
-  async getUsers(): Promise<User[]> {
-    const data = await this.request<{ users: User[]; pagination: unknown }>("/users");
-    return data.users;
+  private async loadAll<Page extends { pagination: { totalPages: number } }, Row>(
+    loadPage: (params: ListQueryParams) => Promise<Page>,
+    rows: (page: Page) => Row[]
+  ): Promise<Row[]> {
+    const first = await loadPage({ page: 1, limit: 100 });
+    const rest = await Promise.all(
+      Array.from({ length: Math.max(0, first.pagination.totalPages - 1) }, (_, index) =>
+        loadPage({ page: index + 2, limit: 100 })
+      )
+    );
+    return [first, ...rest].flatMap(rows);
+  }
+
+  async getUser(userSub: string): Promise<User> {
+    return this.request(`/users/${encodeURIComponent(userSub)}`);
   }
 
   async getUsersPaged(
@@ -963,8 +975,10 @@ class AdminApiService {
 
   // Roles Management
   async getRoles(): Promise<Role[]> {
-    const data = await this.request<{ roles: Role[] } | Role[]>("/roles");
-    return Array.isArray(data) ? data : data.roles;
+    return this.loadAll(
+      (params) => this.getRolesPaged(params),
+      (page) => page.roles
+    );
   }
 
   async getRolesPaged(
@@ -1075,8 +1089,10 @@ class AdminApiService {
 
   // Permissions Management
   async getPermissions(): Promise<Permission[]> {
-    const data = await this.getPermissionsPaged();
-    return data.permissions;
+    return this.loadAll(
+      (params) => this.getPermissionsPaged(params),
+      (page) => page.permissions
+    );
   }
 
   async getPermissionsPaged(
@@ -1118,8 +1134,10 @@ class AdminApiService {
 
   // OAuth Clients Management
   async getClients(): Promise<Client[]> {
-    const data = await this.getClientsPaged();
-    return data.clients;
+    return this.loadAll(
+      (params) => this.getClientsPaged(params),
+      (page) => page.clients
+    );
   }
 
   async getClientsPaged(
@@ -1459,6 +1477,10 @@ class AdminApiService {
   ): Promise<AdminUsersResponse> {
     const params = this.normalizeListParams(pageOrParams, limit, search);
     return this.request(this.getPagedEndpoint("/admin-users", params));
+  }
+
+  async getAdminUser(adminId: string): Promise<AdminUser> {
+    return this.request(`/admin-users/${encodeURIComponent(adminId)}`);
   }
 
   async createAdminUser(data: {

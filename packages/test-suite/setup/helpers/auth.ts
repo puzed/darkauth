@@ -686,7 +686,7 @@ export async function establishAdminSession(
   const page = await context.newPage();
   await page.goto(`${servers.adminUrl}/`, { waitUntil: 'domcontentloaded' });
   const emailField = page.locator('input[name="email"], input[type="email"]').first();
-  const dashboardHeading = page.getByRole('heading', { name: 'Admin Dashboard', exact: true });
+  const dashboardHeading = page.getByRole('heading', { name: 'Dashboard', exact: true });
   const dashboardVisible = await dashboardHeading.isVisible({ timeout: 3000 }).catch(() => false);
   if (dashboardVisible || /\/dashboard/.test(page.url())) {
     await page.close();

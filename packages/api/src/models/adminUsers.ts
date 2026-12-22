@@ -102,6 +102,7 @@ export async function getAdminUser(context: Context, adminId: string) {
       email: adminUsers.email,
       name: adminUsers.name,
       role: adminUsers.role,
+      passwordResetRequired: adminUsers.passwordResetRequired,
       createdAt: adminUsers.createdAt,
     })
     .from(adminUsers)
