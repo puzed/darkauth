@@ -24,12 +24,11 @@ import SettingsSecurityView from "./components/SettingsSecurityView";
 import SwitchOrg from "./components/SwitchOrg";
 import { UserPortalProvider } from "./components/UserPortalContext";
 import VerifyEmailView from "./components/VerifyEmailView";
+import { useBranding } from "./hooks/useBranding";
 import apiService, { type UserOrganization } from "./services/api";
 import { clearAllDrk } from "./services/drkStorage";
-import { clearAllUnlockedArks } from "./services/unlockedArk";
-import "./App.css";
-import { useBranding } from "./hooks/useBranding";
 import { logger } from "./services/logger";
+import { clearAllUnlockedArks } from "./services/unlockedArk";
 
 interface SessionData {
   sub: string;

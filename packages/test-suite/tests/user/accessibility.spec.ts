@@ -24,13 +24,11 @@ const accountRoutes: AuditedRoute[] = [
   {
     path: '/security',
     ready: 'Security overview',
-    knownViolations: ['color-contrast'],
   },
   { path: '/security/password', ready: 'Current password' },
   {
     path: '/profile',
     ready: 'Account details',
-    knownViolations: ['color-contrast'],
   },
   { path: '/otp/setup', ready: 'Enter the 6-digit code to verify' },
 ]

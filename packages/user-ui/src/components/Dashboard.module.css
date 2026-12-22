@@ -1,159 +1,63 @@
-.unlockBanner {
-  border: 1px solid color-mix(in srgb, var(--da-color-warning) 48%, var(--da-color-border));
-  border-radius: 0.5rem;
-  background: color-mix(in srgb, var(--da-color-warning) 9%, var(--da-color-surface));
-  overflow: hidden;
-}
-
-.search {
-  display: grid;
-  gap: 0.375rem;
-  width: min(100%, 28rem);
-}
-
-.search span {
-  color: var(--da-color-text);
-  font-size: 0.875rem;
-  font-weight: 750;
-}
-
-.search input {
-  min-height: 44px;
-  padding: 0.75rem 0.875rem;
-  border: 1px solid var(--da-color-border);
-  border-radius: 0.5rem;
-  background: var(--da-color-surface);
-  color: var(--da-color-text);
-}
-
-.search input:focus {
-  outline: 2px solid color-mix(in srgb, var(--da-focus-ring) 42%, transparent);
-  outline-offset: 2px;
-  border-color: var(--da-color-action);
-}
-
 .appGrid {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: var(--da-space-4);
 }
 
-.appTile,
-.appTileDisabled {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+.tile {
+  display: flex;
   align-items: center;
-  gap: 0.875rem;
-  min-height: 72px;
-  padding: 0.875rem;
+  gap: var(--da-space-4);
+  min-height: 5.5rem;
+  padding: var(--da-space-4);
   border: 1px solid var(--da-color-border);
-  border-radius: 0.5rem;
+  border-radius: var(--da-surface-radius);
   background: var(--da-color-surface);
-  color: var(--da-color-text);
+  color: inherit;
   text-decoration: none;
 }
 
-.appTile:hover {
-  border-color: color-mix(in srgb, var(--da-color-action) 42%, var(--da-color-border));
-  background: var(--da-color-surface-raised);
-  text-decoration: none;
+a.tile:hover {
+  border-color: var(--da-color-selection-border);
 }
 
-.appTile:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--da-focus-ring) 42%, transparent);
-  outline-offset: 2px;
-}
-
-.appTileDisabled {
-  opacity: 0.72;
-}
-
-.appIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 0.5rem;
+.icon {
+  display: grid;
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  overflow: hidden;
+  place-items: center;
+  border-radius: var(--da-radius-md);
   background: var(--da-color-icon-bg);
   color: var(--da-color-icon-text);
-  font-size: 1rem;
-  font-weight: 800;
+  font-size: var(--da-font-lg);
+  font-weight: var(--da-font-weight-bold);
 }
 
-.appIcon img {
-  width: 2rem;
-  height: 2rem;
+.icon img {
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 
-.appCopy {
+.copy {
   display: grid;
+  flex: 1;
   min-width: 0;
-  gap: 0.125rem;
+  overflow-wrap: anywhere;
 }
 
-.appCopy strong {
-  color: var(--da-color-text);
-  font-size: 1rem;
-  font-weight: 800;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.copy strong {
+  font-weight: var(--da-font-weight-bold);
 }
 
-.appCopy small {
+.copy span {
   color: var(--da-color-text-muted);
-  font-size: 0.875rem;
-  line-height: 1.4;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  font-size: var(--da-font-sm);
 }
 
-.openIndicator {
-  color: var(--da-color-action);
-  font-size: 0.8125rem;
-  font-weight: 800;
-}
-
-.loadingState,
-.loadingState {
-  display: grid;
-  place-items: center;
-  gap: 0.75rem;
-  min-height: 10rem;
-  padding: 2rem 1rem;
-  border: 1px solid var(--da-color-border);
-  border-radius: 0.5rem;
-  background: var(--da-color-surface);
-  text-align: center;
-}
-
-.spinner {
-  width: 2rem;
-  height: 2rem;
-  border: 3px solid var(--da-color-border);
-  border-top-color: var(--da-color-action);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-.loadingState p {
-  margin: 0;
+.open {
+  flex: none;
   color: var(--da-color-text-muted);
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (min-width: 640px) {
-  .appGrid {
-    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
-    gap: 1rem;
-  }
 }

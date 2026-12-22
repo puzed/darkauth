@@ -7,6 +7,7 @@ import styles from "./Menu.module.css";
 
 export type MenuItem = {
   key: string;
+  group?: string;
   label: ReactNode;
   icon?: ReactNode;
   danger?: boolean;
@@ -47,6 +48,7 @@ export function Menu({
           {items.map((item) => (
             <div key={item.key} role="none">
               {item.separated && <Radix.Separator className={styles.separator} />}
+              {item.group && <Radix.Label className={styles.group}>{item.group}</Radix.Label>}
               <Radix.Item
                 disabled={item.disabled}
                 onSelect={() => {

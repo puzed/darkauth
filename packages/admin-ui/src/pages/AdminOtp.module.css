@@ -8,7 +8,7 @@
 }
 
 .heading {
-  font-size: var(--da-font-base);
+  font-size: var(--da-font-md);
   font-weight: var(--da-font-weight-bold);
 }
 

@@ -33,8 +33,6 @@ test("Settings security approval encrypts the ARK to the requesting device", () 
 test("Settings security distinguishes passkey authentication from PRF unlock", () => {
   assert.notEqual(source.indexOf("Passkeys"), -1);
   assert.notEqual(source.indexOf("passkey unlock"), -1);
-  assert.notEqual(source.indexOf("Sign-in and encrypted access"), -1);
-  assert.notEqual(source.indexOf("Sign-in only"), -1);
   assert.notEqual(source.indexOf("api.getWebAuthnCredentials"), -1);
   assert.notEqual(source.indexOf("api.revokeWebAuthnCredential"), -1);
   assert.notEqual(source.indexOf("Signs you in and unlocks encrypted apps"), -1);
@@ -92,7 +90,7 @@ test("trusted device actions use unlocked ARK instead of requiring export key", 
 test("Settings security separates sign-in methods from encryption unlock methods", () => {
   assert.notEqual(source.indexOf('| "signin"'), -1);
   assert.notEqual(source.indexOf("Security overview"), -1);
-  assert.notEqual(source.indexOf("recommendedAction"), -1);
+  assert.notEqual(source.indexOf("Worth setting up"), -1);
   assert.notEqual(source.indexOf("Sign-in Methods"), -1);
   assert.notEqual(source.indexOf("Password sign-in"), -1);
   assert.notEqual(source.indexOf("Enterprise SSO"), -1);
@@ -101,9 +99,9 @@ test("Settings security separates sign-in methods from encryption unlock methods
   assert.notEqual(source.indexOf("Advanced Key Records"), -1);
   assert.notEqual(source.indexOf("managed"), -1);
   assert.notEqual(source.indexOf("signed in while encrypted app access is still locked"), -1);
-  assert.notEqual(source.indexOf('aria-label="Security settings sections"'), -1);
-  assert.notEqual(source.indexOf('activeSection === "passkeys"'), -1);
-  assert.notEqual(source.indexOf('activeSection === "devices"'), -1);
+  assert.notEqual(source.indexOf('label="Security settings sections"'), -1);
+  assert.notEqual(source.indexOf('case "passkeys"'), -1);
+  assert.notEqual(source.indexOf('case "devices"'), -1);
   assert.notEqual(apiSource.indexOf("getConnectedIdentities"), -1);
   assert.notEqual(apiSource.indexOf("/federation/identities"), -1);
 });

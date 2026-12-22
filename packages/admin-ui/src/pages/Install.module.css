@@ -11,6 +11,6 @@
 .group > legend {
   padding: 0;
   margin-bottom: var(--da-space-4);
-  font-size: var(--da-font-base);
+  font-size: var(--da-font-md);
   font-weight: var(--da-font-weight-bold);
 }

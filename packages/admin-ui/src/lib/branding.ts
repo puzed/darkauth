@@ -1,3 +1,4 @@
+import { setSiteTitle } from "@DarkAuth/ui";
 import { getTheme } from "@DarkAuth/ui/theme";
 
 type AdminBrandingConfig = {
@@ -51,7 +52,7 @@ export function getBrandLogoUrl(): string {
 
 export function applyAdminBranding(): void {
   const branding = getBranding();
-  document.title = `${getBrandTitle()} Admin`;
+  setSiteTitle(`${getBrandTitle()} Admin`);
   updateFavicon(getThemeUrl(branding?.faviconUrl, branding?.faviconUrlDark));
   const existing = document.getElementById("da-admin-branding-css");
   if (branding?.customCssUrl) {

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ActionBar, Alert, Button, Field, Form, PasswordInput, Section } from "@DarkAuth/ui";
+import { useCallback, useEffect, useRef, useState } from "react";
 import api, {
   type DeviceApprovalResponse,
   type KeyEnvelopeResponse,
@@ -13,13 +14,11 @@ import {
   isUnlockMethodAllowed,
   type UnlockPolicy,
 } from "../services/unlockPolicy";
-import Button from "./Button";
 import styles from "./KeyUnlockPanel.module.css";
 
 interface KeyUnlockPanelProps {
   sub: string;
   email?: string | null;
-  inline?: boolean;
   onUnlocked?: (session: SessionResponse | null) => void;
 }
 
@@ -186,13 +185,7 @@ export async function loadArkFromAvailableLocalUnlocks(sub: string): Promise<Uin
   return trustedArk;
 }
 
-export default function KeyUnlockPanel({
-  sub,
-  email,
-  inline = false,
-  onUnlocked,
-}: KeyUnlockPanelProps) {
-  const passwordId = useId();
+export default function KeyUnlockPanel({ sub, email, onUnlocked }: KeyUnlockPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -424,113 +417,110 @@ export default function KeyUnlockPanel({
   const passwordAllowed = isUnlockMethodAllowed(unlockPolicy, "password");
   const trustedDeviceAllowed = isUnlockMethodAllowed(unlockPolicy, "trusted_device");
 
+  const hasDetails =
+    !!error ||
+    !!success ||
+    unlockPolicy.managed ||
+    !!deviceApproval ||
+    (passwordAllowed ? expanded : !trustedDeviceAllowed);
+
   if (restoring) return null;
 
   return (
-    <div className={inline ? styles.inlinePanel : styles.panel}>
-      <div className={styles.summary}>
-        <div className={styles.copy}>
-          <h3 className={styles.title}>Encryption keys locked</h3>
-          <p className={styles.description}>
-            You are signed in, but encrypted app access and key management need a local key unlock.
-          </p>
-        </div>
-        <div className={styles.actions}>
-          {trustedDeviceAllowed && !deviceApproval && (
-            <Button
-              type="button"
-              variant="primary"
-              className={styles.unlockAction}
-              onClick={requestDeviceApproval}
-              disabled={deviceApprovalLoading}
-            >
-              {deviceApprovalLoading ? "Requesting..." : "Unlock with Another Device"}
-            </Button>
-          )}
+    <Section
+      title="Encryption keys locked"
+      description="You are signed in, but encrypted app access and key management need a local key unlock."
+      actions={
+        <>
           {passwordAllowed && !expanded && (
             <Button
-              type="button"
               variant={trustedDeviceAllowed ? "secondary" : "primary"}
-              className={styles.unlockAction}
               onClick={() => setExpanded(true)}
               disabled={deviceApprovalLoading}
             >
               Unlock with Password
             </Button>
           )}
-        </div>
-      </div>
-      {unlockPolicy.managed && (
-        <div className={styles.status}>
-          Your organization manages which encryption unlock methods are available.
-        </div>
-      )}
-      {!passwordAllowed && !trustedDeviceAllowed && (
-        <div className={styles.error}>No browser unlock method is enabled for this account.</div>
-      )}
-      {deviceApproval && (
-        <div className={styles.approval}>
-          <h4>Approve from a trusted browser</h4>
-          <p>
-            Open Security Settings on a browser you already trusted, approve this request, and
-            confirm the verification code matches.
-          </p>
-          <div className={styles.code}>{deviceApprovalCode}</div>
-          {deviceApprovalStatus && <div className={styles.status}>{deviceApprovalStatus}</div>}
-          {passwordAllowed && (
-            <div className={styles.actions}>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  stopDeviceApprovalPolling();
-                  setDeviceApproval(null);
-                  setDeviceApprovalCode(null);
-                  setDeviceApprovalStatus(null);
-                  setExpanded(true);
-                }}
-              >
-                Use password instead
-              </Button>
+          {trustedDeviceAllowed && !deviceApproval && (
+            <Button onClick={requestDeviceApproval} loading={deviceApprovalLoading}>
+              {deviceApprovalLoading ? "Requesting..." : "Unlock with Another Device"}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {hasDetails && (
+        <div className={styles.details}>
+          {error && <Alert tone="danger">{error}</Alert>}
+          {success && <Alert tone="success">{success}</Alert>}
+          {unlockPolicy.managed && (
+            <p className={styles.text}>
+              Your organization manages which encryption unlock methods are available.
+            </p>
+          )}
+          {!passwordAllowed && !trustedDeviceAllowed && (
+            <Alert tone="warning">No browser unlock method is enabled for this account.</Alert>
+          )}
+          {deviceApproval && (
+            <div className={styles.details}>
+              <h3 className={styles.heading}>Approve from a trusted browser</h3>
+              <p className={styles.text}>
+                Open Security on a browser you already trusted, approve this request, and confirm
+                the verification code matches.
+              </p>
+              <div className={styles.code}>{deviceApprovalCode}</div>
+              {deviceApprovalStatus && (
+                <p role="status" className={styles.text}>
+                  {deviceApprovalStatus}
+                </p>
+              )}
+              {passwordAllowed && (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    stopDeviceApprovalPolling();
+                    setDeviceApproval(null);
+                    setDeviceApprovalCode(null);
+                    setDeviceApprovalStatus(null);
+                    setExpanded(true);
+                  }}
+                >
+                  Use password instead
+                </Button>
+              )}
             </div>
+          )}
+          {passwordAllowed && expanded && (
+            <Form onSubmit={unlockWithPassword}>
+              <Field label="DarkAuth password" required>
+                <PasswordInput
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete="current-password"
+                  placeholder="Enter your DarkAuth password"
+                  disabled={loading}
+                />
+              </Field>
+              <ActionBar>
+                <Button
+                  variant="secondary"
+                  disabled={loading}
+                  onClick={() => {
+                    setExpanded(false);
+                    setPassword("");
+                    setError(null);
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" loading={loading}>
+                  {loading ? "Unlocking..." : "Unlock with Password"}
+                </Button>
+              </ActionBar>
+            </Form>
           )}
         </div>
       )}
-      {passwordAllowed && expanded && (
-        <form className={styles.form} onSubmit={unlockWithPassword}>
-          <div className={styles.field}>
-            <label htmlFor={passwordId}>DarkAuth password</label>
-            <input
-              id={passwordId}
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete="current-password"
-              placeholder="Enter your DarkAuth password"
-              disabled={loading}
-            />
-          </div>
-          <div className={styles.actions}>
-            <Button type="submit" variant="primary" disabled={loading}>
-              {loading ? "Unlocking..." : "Unlock with Password"}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={loading}
-              onClick={() => {
-                setExpanded(false);
-                setPassword("");
-                setError(null);
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
-      {error && <div className={styles.error}>{error}</div>}
-      {success && <div className={styles.success}>{success}</div>}
-    </div>
+    </Section>
   );
 }

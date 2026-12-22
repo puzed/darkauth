@@ -1,10 +1,11 @@
+import { EmptyState, LoadingState, Page, PageHeader, Toolbar } from "@DarkAuth/ui";
+import { ArrowUpRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import apiService from "../services/api";
 import { logger } from "../services/logger";
 import { loadUnlockedArk } from "../services/unlockedArk";
 import styles from "./Dashboard.module.css";
 import KeyUnlockPanel from "./KeyUnlockPanel";
-import { EmptyState, PortalHeader, PortalPage } from "./Portal";
 import UserLayout from "./UserLayout";
 
 type KeyState = "locked" | "unlocked" | "setup_required";
@@ -60,7 +61,12 @@ function AppIcon({ app }: { app: App }) {
   return <span>{appInitial(app)}</span>;
 }
 
-export default function Dashboard({ sessionData, previewApps, previewKeyState }: DashboardProps) {
+export default function Dashboard({
+  sessionData,
+  onLogout,
+  previewApps,
+  previewKeyState,
+}: DashboardProps) {
   const [apps, setApps] = useState<App[]>(previewApps || []);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(!previewApps);
@@ -101,63 +107,33 @@ export default function Dashboard({ sessionData, previewApps, previewKeyState }:
     );
   }, [apps, query]);
 
-  const showSearch = apps.length >= 7;
-
   return (
-    <UserLayout userName={sessionData.name || null} userEmail={sessionData.email || null}>
-      <PortalPage>
-        <PortalHeader
-          eyebrow="Apps"
-          title="Your apps"
-          description={
-            apps.length === 1
-              ? "1 app is available for this account."
-              : `${apps.length} apps are available for this account.`
-          }
-        />
-
+    <UserLayout userName={sessionData.name} userEmail={sessionData.email} onLogout={onLogout}>
+      <Page>
+        <PageHeader title="Your apps" />
         {keyState !== "unlocked" ? (
-          <section className={styles.unlockBanner} aria-label="Encrypted app access">
-            <KeyUnlockPanel
-              sub={sessionData.sub}
-              email={sessionData.email}
-              inline
-              onUnlocked={(session) => setKeyState(session?.keyState || "unlocked")}
-            />
-          </section>
+          <KeyUnlockPanel
+            sub={sessionData.sub}
+            email={sessionData.email}
+            onUnlocked={(session) => setKeyState(session?.keyState || "unlocked")}
+          />
         ) : null}
-
-        {showSearch ? (
-          <label className={styles.search}>
-            <span>Search apps</span>
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search by name or description"
-              type="search"
-            />
-          </label>
+        {apps.length >= 7 ? (
+          <Toolbar search={query} onSearchChange={setQuery} searchLabel="Search apps" />
         ) : null}
-
         {loading ? (
-          <div className={styles.loadingState}>
-            <div className={styles.spinner} />
-            <p>Loading apps...</p>
-          </div>
+          <LoadingState label="Loading apps" />
         ) : filteredApps.length > 0 ? (
           <section className={styles.appGrid} aria-label="Available apps">
             {filteredApps.map((app) => {
               const content = (
                 <>
-                  <span className={styles.appIcon} aria-hidden="true">
+                  <span className={styles.icon} aria-hidden="true">
                     <AppIcon app={app} />
                   </span>
-                  <span className={styles.appCopy}>
+                  <span className={styles.copy}>
                     <strong>{app.name}</strong>
-                    {app.description ? <small>{app.description}</small> : null}
-                  </span>
-                  <span className={styles.openIndicator} aria-hidden="true">
-                    Open
+                    {app.description ? <span>{app.description}</span> : null}
                   </span>
                 </>
               );
@@ -165,30 +141,28 @@ export default function Dashboard({ sessionData, previewApps, previewKeyState }:
                 <a
                   key={app.id}
                   href={app.url}
-                  className={styles.appTile}
+                  className={styles.tile}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
                   {content}
+                  <ArrowUpRight size={18} aria-hidden="true" className={styles.open} />
                 </a>
               ) : (
-                <div key={app.id} className={styles.appTileDisabled}>
+                <div key={app.id} className={styles.tile}>
                   {content}
                 </div>
               );
             })}
           </section>
         ) : (
-          <EmptyState
-            title={query ? "No apps match your search" : "No apps available"}
-            text={
-              query
-                ? "Try a different search term."
-                : "Apps assigned to this account will appear here."
-            }
-          />
+          <EmptyState title={query ? "No apps match your search" : "No apps available"}>
+            {query
+              ? "Try a different search term."
+              : "Apps assigned to this account will appear here."}
+          </EmptyState>
         )}
-      </PortalPage>
+      </Page>
     </UserLayout>
   );
 }

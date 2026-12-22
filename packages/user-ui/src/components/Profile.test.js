@@ -51,7 +51,7 @@ test("profile keeps organization create, hosted switch, and detail entry points"
 
 test("profile and portal show the current active organization", () => {
   assert.notEqual(source.indexOf("Active organization"), -1);
-  assert.notEqual(source.indexOf('<StatusPill tone="ready">Current</StatusPill>'), -1);
+  assert.notEqual(source.indexOf('<Badge tone="success">Active organization</Badge>'), -1);
   assert.notEqual(source.indexOf("useUserPortal"), -1);
   assert.notEqual(appSource.indexOf("organizationSlug: session.organizationSlug"), -1);
   assert.notEqual(appSource.indexOf("const [organizations, setOrganizations]"), -1);

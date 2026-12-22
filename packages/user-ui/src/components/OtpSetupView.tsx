@@ -1,5 +1,5 @@
 import { Page, PageHeader, Section } from "@DarkAuth/ui";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation } from "react-router";
 import AuthFrame from "./AuthFrame";
 import OtpFlow from "./OtpFlow";
 import UserLayout from "./UserLayout";
@@ -14,7 +14,6 @@ export default function OtpSetupView({
   sessionData: { sub: string; name?: string; email?: string; organizationSlug?: string };
   onLogout: () => void;
 }) {
-  const navigate = useNavigate();
   const location = useLocation();
   const forced = new URLSearchParams(location.search).get("forced") === "1";
 
@@ -27,13 +26,7 @@ export default function OtpSetupView({
   }
 
   return (
-    <UserLayout
-      userName={sessionData.name}
-      userEmail={sessionData.email}
-      onChangePassword={() => navigate("/security/password")}
-      onManageSecurity={() => navigate("/security")}
-      onLogout={onLogout}
-    >
+    <UserLayout userName={sessionData.name} userEmail={sessionData.email} onLogout={onLogout}>
       <Page>
         <PageHeader title={title} description={description} />
         <Section>

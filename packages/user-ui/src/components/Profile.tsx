@@ -1,9 +1,24 @@
-import { Plus } from "lucide-react";
+import {
+  ActionBar,
+  Alert,
+  Badge,
+  Button,
+  Copyable,
+  Dialog,
+  EmptyState,
+  Field,
+  Form,
+  Input,
+  ItemList,
+  LoadingState,
+  Page,
+  PageHeader,
+  Section,
+} from "@DarkAuth/ui";
+import { Building2, Plus } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import apiService, { type UserProfile } from "../services/api";
-import Button from "./Button";
-import { cx, PortalHeader, PortalPage, PortalSection, StatusPill } from "./Portal";
 import styles from "./Profile.module.css";
 import UserLayout from "./UserLayout";
 import { useUserPortal } from "./UserPortalContext";
@@ -67,7 +82,6 @@ export default function Profile({
   const [profile, setProfile] = useState<UserProfile>(
     () => previewProfile || profileFromSession(sessionData)
   );
-  const [loadingProfile, setLoadingProfile] = useState(!previewProfile);
   const [editingField, setEditingField] = useState<EditingField>(null);
   const [nameDraft, setNameDraft] = useState(sessionData.name || "");
   const [emailDraft, setEmailDraft] = useState("");
@@ -77,7 +91,7 @@ export default function Profile({
   const [sendingEmail, setSendingEmail] = useState(false);
   const [resendingEmail, setResendingEmail] = useState(false);
   const [cancelingEmail, setCancelingEmail] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
   const [showCreateOrg, setShowCreateOrg] = useState(false);
   const [newOrgName, setNewOrgName] = useState("");
   const [newOrgSlug, setNewOrgSlug] = useState("");
@@ -99,7 +113,6 @@ export default function Profile({
     if (previewProfile) {
       setProfile(previewProfile);
       setNameDraft(previewProfile.name || "");
-      setLoadingProfile(false);
       return;
     }
     setProfile((current) => ({ ...profileFromSession(sessionData), ...current }));
@@ -124,9 +137,6 @@ export default function Profile({
       })
       .catch(() => {
         if (!cancelled) setProfileError("Unable to load the latest profile details.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingProfile(false);
       });
     return () => {
       cancelled = true;
@@ -159,12 +169,17 @@ export default function Profile({
     setProfileMessage(null);
   };
 
-  const copyUserId = async () => {
+  const verifyCurrentEmail = async () => {
     try {
-      await navigator.clipboard.writeText(sessionData.sub);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {}
+      setVerifyingEmail(true);
+      resetProfileStatus();
+      const response = await apiService.resendEmailVerification(activeEmail);
+      setProfileMessage(response.message);
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : "Unable to send verification.");
+    } finally {
+      setVerifyingEmail(false);
+    }
   };
 
   const startEditingName = () => {
@@ -317,286 +332,272 @@ export default function Profile({
     }
   };
 
+  const profileItems = [
+    {
+      key: "name",
+      title: profile.name || "Not provided",
+      description: "Name",
+      action: (
+        <Button
+          variant="secondary"
+          size="compact"
+          aria-label="Edit name"
+          onClick={startEditingName}
+        >
+          Edit
+        </Button>
+      ),
+    },
+    {
+      key: "email",
+      title: activeEmail || "Not provided",
+      description: signInEmailDiffers ? `Email. You still sign in with ${signInEmail}.` : "Email",
+      action: (
+        <div className={styles.actions}>
+          {profile.emailVerified === true ? <Badge tone="success">Verified</Badge> : null}
+          {profile.emailVerified === false ? (
+            <>
+              <Badge tone="warning">Unverified</Badge>
+              <Button
+                variant="secondary"
+                size="compact"
+                loading={verifyingEmail}
+                onClick={verifyCurrentEmail}
+              >
+                Verify email
+              </Button>
+            </>
+          ) : null}
+          <Button
+            variant="secondary"
+            size="compact"
+            aria-label="Change email"
+            onClick={startChangingEmail}
+          >
+            Change
+          </Button>
+        </div>
+      ),
+    },
+    ...(profile.pendingEmail
+      ? [
+          {
+            key: "pending-email",
+            title: profile.pendingEmail,
+            description: `Pending email${
+              pendingRequestedAt ? `, requested ${pendingRequestedAt}` : ""
+            }. Your current email stays active until you verify this one.`,
+            action: (
+              <div className={styles.actions}>
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  onClick={resendPendingEmail}
+                  loading={resendingEmail}
+                  disabled={cancelingEmail}
+                >
+                  Resend
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  onClick={cancelPendingEmail}
+                  loading={cancelingEmail}
+                  disabled={resendingEmail}
+                >
+                  Cancel pending
+                </Button>
+              </div>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: "user-id",
+      title: <Copyable value={sessionData.sub} label="user ID" />,
+      description: "User ID",
+    },
+  ];
+
   return (
     <UserLayout
       userName={profile.name || sessionData.name}
       userEmail={activeEmail}
       onLogout={onLogout}
     >
-      <PortalPage>
-        <PortalHeader
-          eyebrow="Profile"
+      <Page narrow>
+        <PageHeader
           title={profile.name || activeEmail || "Your account"}
-          description="Manage account details, active organization, and this browser session."
+          description="Manage your account details and organizations."
         />
+        {profileError && editingField === null ? <Alert tone="danger">{profileError}</Alert> : null}
+        {profileMessage ? <Alert tone="success">{profileMessage}</Alert> : null}
 
-        <PortalSection id="profile-details" title="Account details">
-          <div className={styles.list} aria-busy={loadingProfile}>
-            <div className={styles.row}>
-              <div className={styles.rowCopy}>
-                <span>Name</span>
-                {editingField === "name" ? (
-                  <form className={styles.inlineForm} onSubmit={saveName}>
-                    <label htmlFor="profile-name">Name</label>
-                    <input
-                      id="profile-name"
-                      value={nameDraft}
-                      onChange={(event) => setNameDraft(event.target.value)}
-                      autoComplete="name"
-                    />
-                    <div className={styles.actions}>
-                      <Button type="submit" variant="primary" disabled={savingName}>
-                        {savingName ? "Saving..." : "Save"}
-                      </Button>
-                      <Button type="button" variant="secondary" onClick={cancelProfileEdit}>
-                        Cancel
-                      </Button>
-                    </div>
-                  </form>
-                ) : (
-                  <strong>{profile.name || "Not provided"}</strong>
-                )}
-              </div>
-              {editingField === null ? (
-                <Button type="button" variant="secondary" onClick={startEditingName}>
-                  Edit
-                </Button>
-              ) : null}
-            </div>
+        <Section title="Account details">
+          <ItemList items={profileItems} />
+        </Section>
 
-            <div className={styles.row}>
-              <div className={styles.rowCopy}>
-                <span>Email</span>
-                {editingField === "email" ? (
-                  <form className={styles.inlineForm} onSubmit={sendEmailChange}>
-                    <label htmlFor="profile-email">New email</label>
-                    <input
-                      id="profile-email"
-                      type="email"
-                      value={emailDraft}
-                      onChange={(event) => setEmailDraft(event.target.value)}
-                      placeholder="new@example.com"
-                      autoComplete="email"
-                    />
-                    <p className={styles.helpText}>
-                      Your current email stays active until you verify the new email. Password
-                      sign-in keeps using the current sign-in email until your password is
-                      re-enrolled.
-                    </p>
-                    <div className={styles.actions}>
-                      <Button type="submit" variant="primary" disabled={sendingEmail}>
-                        {sendingEmail ? "Sending..." : "Send verification"}
-                      </Button>
-                      <Button type="button" variant="secondary" onClick={cancelProfileEdit}>
-                        Cancel
-                      </Button>
-                    </div>
-                  </form>
-                ) : (
-                  <div className={styles.emailValue}>
-                    <strong>{activeEmail || "Not provided"}</strong>
-                    {profile.emailVerified === false ? (
-                      <StatusPill tone="action">Unverified</StatusPill>
-                    ) : profile.emailVerified === true ? (
-                      <StatusPill tone="ready">Verified</StatusPill>
-                    ) : null}
-                  </div>
-                )}
-                {signInEmailDiffers ? (
-                  <p className={styles.helpText}>Password sign-in email: {signInEmail}</p>
-                ) : null}
-              </div>
-              {editingField === null ? (
-                <Button type="button" variant="secondary" onClick={startChangingEmail}>
-                  Change
-                </Button>
-              ) : null}
-            </div>
-
-            {profile.pendingEmail ? (
-              <div className={cx(styles.row, styles.pendingRow)}>
-                <div className={styles.rowCopy}>
-                  <span>Pending email</span>
-                  <strong>{profile.pendingEmail}</strong>
-                  <p className={styles.helpText}>
-                    Verification sent to {profile.pendingEmail}. Your current email remains active
-                    until the new email is verified.
-                  </p>
-                  {pendingRequestedAt ? (
-                    <small className={styles.muted}>Requested {pendingRequestedAt}</small>
-                  ) : null}
-                </div>
-                <div className={styles.rowActions}>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={resendPendingEmail}
-                    disabled={resendingEmail || cancelingEmail}
-                  >
-                    {resendingEmail ? "Sending..." : "Resend"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={cancelPendingEmail}
-                    disabled={resendingEmail || cancelingEmail}
-                  >
-                    {cancelingEmail ? "Cancelling..." : "Cancel pending"}
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-
-            <div className={styles.row}>
-              <div className={styles.rowCopy}>
-                <span>User ID</span>
-                <div className={styles.codeValue}>
-                  <code>{sessionData.sub}</code>
-                </div>
-              </div>
-              <Button type="button" variant="secondary" onClick={copyUserId}>
-                {copied ? "Copied" : "Copy"}
-              </Button>
-            </div>
-          </div>
-          {profileError ? <p className={styles.error}>{profileError}</p> : null}
-          {profileMessage ? <p className={styles.success}>{profileMessage}</p> : null}
-        </PortalSection>
-
-        <PortalSection
-          id="profile-organizations"
+        <Section
           title="Organizations"
-          description={
-            organizationsLoading
-              ? "Loading organizations..."
-              : activeOrganizations.length === 1
-                ? "1 active organization"
-                : `${activeOrganizations.length} active organizations`
-          }
           actions={
             <>
               {canSwitchOrganizations ? (
-                <Button type="button" variant="secondary" onClick={openSwitchOrg}>
+                <Button variant="secondary" size="compact" onClick={openSwitchOrg}>
                   Switch
                 </Button>
               ) : null}
-              <Button type="button" variant="secondary" onClick={() => setShowCreateOrg(true)}>
-                <Plus size={18} />
+              <Button
+                variant="secondary"
+                size="compact"
+                icon={<Plus aria-hidden="true" />}
+                onClick={() => setShowCreateOrg(true)}
+              >
                 New organization
               </Button>
             </>
           }
         >
-          {currentOrganization ? (
-            <div className={styles.currentOrg}>
-              <span className={styles.orgAvatar} aria-hidden="true">
-                {currentOrganization.name.slice(0, 1).toUpperCase()}
-              </span>
-              <div className={styles.orgCopy}>
-                <span>Active organization</span>
-                <strong>{currentOrganization.name}</strong>
-                {currentOrganization.slug ? <small>{currentOrganization.slug}</small> : null}
-              </div>
-              <StatusPill tone="ready">Current</StatusPill>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() =>
-                  navigate(
-                    `/organizations/${encodeURIComponent(currentOrganization.organizationId)}`
-                  )
-                }
-              >
-                Manage
-              </Button>
-            </div>
-          ) : activeOrganizations.length > 0 ? (
-            <div className={styles.empty}>No active organization is selected.</div>
-          ) : null}
-
-          {showCreateOrg ? (
-            <div className={styles.createOrg}>
-              <label>
-                <span>Organization name</span>
-                <input
-                  value={newOrgName}
-                  onChange={(event) => setNewOrgName(event.target.value)}
-                  placeholder="Acme"
-                />
-              </label>
-              <label>
-                <span>Slug</span>
-                <input
-                  value={newOrgSlug}
-                  onChange={(event) =>
-                    setNewOrgSlug(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
-                  }
-                  placeholder="acme"
-                />
-              </label>
-              {organizationError ? <p className={styles.error}>{organizationError}</p> : null}
-              <div className={styles.actions}>
-                <Button
-                  type="button"
-                  variant="primary"
-                  onClick={createOrganization}
-                  disabled={creatingOrganization}
-                >
-                  {creatingOrganization ? "Creating..." : "Create organization"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => {
-                    setShowCreateOrg(false);
-                    setOrganizationError(null);
-                  }}
-                >
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          {activeOrganizations.length > 1 ? (
-            <div className={styles.orgList}>
-              {activeOrganizations.map((organization) => {
-                const current = organization.organizationId === sessionData.organizationId;
-                return (
-                  <button
-                    type="button"
-                    className={cx(styles.orgItem, current && styles.orgItemCurrent)}
-                    key={organization.organizationId}
-                    onClick={() =>
-                      navigate(`/organizations/${encodeURIComponent(organization.organizationId)}`)
-                    }
-                  >
-                    <span className={styles.orgItemText}>
-                      <strong>{organization.name}</strong>
-                      {organization.slug ? <small>{organization.slug}</small> : null}
-                    </span>
-                    <StatusPill tone={current ? "ready" : "neutral"}>
-                      {current ? "Current" : "Available"}
-                    </StatusPill>
-                  </button>
-                );
-              })}
-            </div>
+          {organizationsLoading && activeOrganizations.length === 0 ? (
+            <LoadingState label="Loading organizations" />
           ) : activeOrganizations.length === 0 ? (
-            <div className={styles.empty}>No active organizations are available.</div>
-          ) : null}
-        </PortalSection>
+            <EmptyState title="No active organizations">
+              Create one, or ask a colleague to invite you.
+            </EmptyState>
+          ) : (
+            <ItemList
+              items={activeOrganizations.map((organization) => ({
+                key: organization.organizationId,
+                icon: <Building2 />,
+                title: organization.name,
+                description: organization.slug,
+                action: (
+                  <div className={styles.actions}>
+                    {organization.organizationId === currentOrganization?.organizationId ? (
+                      <Badge tone="success">Active organization</Badge>
+                    ) : null}
+                    <Button variant="secondary" size="compact" asChild>
+                      <Link
+                        to={`/organizations/${encodeURIComponent(organization.organizationId)}`}
+                        aria-label={`Open ${organization.name}`}
+                      >
+                        Open
+                      </Link>
+                    </Button>
+                  </div>
+                ),
+              }))}
+            />
+          )}
+        </Section>
+      </Page>
 
-        <PortalSection
-          id="profile-session"
-          title="Session"
-          description="Sign out on this browser when you are finished."
+      <Dialog
+        open={editingField === "name"}
+        onOpenChange={(open) => {
+          if (!open) cancelProfileEdit();
+        }}
+        title="Edit name"
+      >
+        <Form onSubmit={saveName}>
+          <Field label="Name" error={profileError} required>
+            <Input
+              value={nameDraft}
+              onChange={(event) => setNameDraft(event.target.value)}
+              autoComplete="name"
+              disabled={savingName}
+            />
+          </Field>
+          <ActionBar>
+            <Button variant="secondary" onClick={cancelProfileEdit} disabled={savingName}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={savingName}>
+              Save
+            </Button>
+          </ActionBar>
+        </Form>
+      </Dialog>
+
+      <Dialog
+        open={editingField === "email"}
+        onOpenChange={(open) => {
+          if (!open) cancelProfileEdit();
+        }}
+        title="Change email"
+        description="Your current email stays active until you verify the new one. You keep using your current sign-in email with your password until you change that password."
+      >
+        <Form onSubmit={sendEmailChange}>
+          <Field label="New email" error={profileError} required>
+            <Input
+              type="email"
+              value={emailDraft}
+              onChange={(event) => setEmailDraft(event.target.value)}
+              placeholder="new@example.com"
+              autoComplete="email"
+              disabled={sendingEmail}
+            />
+          </Field>
+          <ActionBar>
+            <Button variant="secondary" onClick={cancelProfileEdit} disabled={sendingEmail}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={sendingEmail}>
+              Send verification
+            </Button>
+          </ActionBar>
+        </Form>
+      </Dialog>
+
+      <Dialog
+        open={showCreateOrg}
+        onOpenChange={(open) => {
+          setShowCreateOrg(open);
+          setOrganizationError(null);
+        }}
+        title="New organization"
+        description="You will become its administrator and switch to it straight away."
+      >
+        <Form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void createOrganization();
+          }}
         >
-          <Button type="button" variant="secondary" onClick={onLogout}>
-            Sign out
-          </Button>
-        </PortalSection>
-      </PortalPage>
+          <Field label="Organization name" error={organizationError} required>
+            <Input
+              value={newOrgName}
+              onChange={(event) => setNewOrgName(event.target.value)}
+              placeholder="Acme"
+              disabled={creatingOrganization}
+            />
+          </Field>
+          <Field label="Slug" hint="Used in addresses. Leave blank to create one." optional>
+            <Input
+              value={newOrgSlug}
+              onChange={(event) =>
+                setNewOrgSlug(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
+              }
+              placeholder="acme"
+              disabled={creatingOrganization}
+            />
+          </Field>
+          <ActionBar>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setShowCreateOrg(false);
+                setOrganizationError(null);
+              }}
+              disabled={creatingOrganization}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" loading={creatingOrganization}>
+              Create organization
+            </Button>
+          </ActionBar>
+        </Form>
+      </Dialog>
     </UserLayout>
   );
 }
