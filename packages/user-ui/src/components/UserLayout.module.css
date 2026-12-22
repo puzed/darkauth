@@ -158,10 +158,19 @@
   font-size: 0.875rem;
   font-weight: 800;
 }
-
 .userCopy {
-  display: none;
   min-width: 0;
+}
+
+@media (max-width: 759px) {
+  .userCopy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .userPrimary,

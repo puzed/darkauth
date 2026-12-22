@@ -12,7 +12,6 @@ import AdminOtp from "./pages/AdminOtp";
 import AdminUserCreate from "./pages/AdminUserCreate";
 import AdminUserEdit from "./pages/AdminUserEdit";
 import AdminUsers from "./pages/AdminUsers";
-import Analytics from "./pages/Analytics";
 import AuditLogDetail from "./pages/AuditLogDetail";
 import AuditLogs from "./pages/AuditLogs";
 import Branding from "./pages/Branding";
@@ -394,14 +393,6 @@ const App = () => {
               }
             />
             <Route
-              path="/analytics"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <Analytics />
-                </DashboardLayout>
-              }
-            />
-            <Route
               path="/keys"
               element={
                 <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
@@ -430,22 +421,6 @@ const App = () => {
               element={
                 <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
                   <AuditLogDetail />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/notifications"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <div
-                    style={{
-                      padding: 32,
-                      textAlign: "center",
-                      color: "hsl(var(--muted-foreground, 220 8% 46%))",
-                    }}
-                  >
-                    Notifications page coming soon...
-                  </div>
                 </DashboardLayout>
               }
             />
