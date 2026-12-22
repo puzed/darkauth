@@ -71,6 +71,7 @@ export interface OpaqueRegisterFinishResponse {
 export interface AuthorizeRequest {
   requestId: string;
   approve: boolean;
+  automatic?: boolean;
   drkHash?: string;
   zkKeyHash?: string;
   organizationId?: string;
@@ -965,6 +966,7 @@ class ApiService {
     const params = new URLSearchParams();
     params.set("request_id", request.requestId);
     params.set("approve", request.approve ? "true" : "false");
+    if (request.automatic) params.set("automatic", "true");
     if (request.drkHash) {
       params.set("drk_hash", request.drkHash);
     }
@@ -1377,7 +1379,7 @@ class ApiService {
     clientId: string;
     redirectUri: string;
     state?: string;
-    error?: "invalid_request" | "interaction_required";
+    error?: "invalid_request" | "interaction_required" | "consent_required";
   }): Promise<string> {
     const body = new URLSearchParams();
     body.set("client_id", params.clientId);

@@ -19,6 +19,8 @@ import {
 import { FIXED_TEST_ADMIN } from '../../fixtures/testData.js';
 import { generateRandomString } from '@DarkAuth/api/src/utils/crypto.ts';
 
+test.use({ launchOptions: { args: ['--disable-features=LocalNetworkAccessChecks'] } });
+
 test.describe('Session Bound Unlock Cross Site', () => {
   test.describe.configure({ timeout: 120000 });
 
@@ -60,7 +62,16 @@ test.describe('Session Bound Unlock Cross Site', () => {
     if (!servers || !demoUi || !demoApi || !secondaryAdmin) {
       throw new Error('servers not initialized');
     }
-    const notesUrl = demoUi.url.replace('localhost', '127.0.0.1');
+    const notesUrl = 'https://notes.example.test';
+    const demoUiUrl = demoUi.url;
+    const demoApiUrl = demoApi.url;
+    await context.route(`${notesUrl}/**`, async (route) => {
+      const path = route.request().url().slice(notesUrl.length);
+      const target = path.startsWith('/demo-api/')
+        ? `${demoApiUrl}${path.slice('/demo-api'.length)}`
+        : `${demoUiUrl}${path}`;
+      await route.fulfill({ response: await route.fetch({ url: target }) });
+    });
     const authorizeRequests: string[] = [];
     context.on('request', (request) => {
       const url = request.url();
@@ -127,7 +138,7 @@ test.describe('Session Bound Unlock Cross Site', () => {
       issuer: servers.userUrl,
       clientId: 'demo-public-client',
       redirectUri: `${notesUrl}/callback`,
-      demoApi: demoApi.url,
+      demoApi: `${notesUrl}/demo-api`,
     });
     await blockDemoExternalRequests(notesPage);
 

@@ -15,7 +15,7 @@ The Auth and OIDC endpoints are the main integration surface for applications.
 
 `GET /authorize` starts an authorization request. DarkAuth validates the client, redirect URI, response type, scopes, PKCE challenge, organization hint, and optional ZK public key. If the user must authenticate, it creates pending authorization state and sends the browser through the hosted user UI.
 
-`POST /authorize/finalize` completes a pending authorization request after the user has authenticated and consented. For current v2 ZK requests, the caller must include `zk_key_hash`; the server stores the hash and returns redirect details so browser code can attach the fragment JWE. Explicit legacy v1 ZK clients use `drk_hash`.
+`POST /authorize/finalize` completes a pending authorization request after the user has authenticated and consented. For current v2 ZK requests, the caller must include `zk_key_hash`; the server stores the hash and returns redirect details so browser code can attach the fragment JWE. A caller that finalizes without showing the approval screen sends `automatic=true`, and the server answers `consent_required` unless a remembered consent covers the request. Explicit legacy v1 ZK clients use `drk_hash`.
 
 ## Token exchange
 

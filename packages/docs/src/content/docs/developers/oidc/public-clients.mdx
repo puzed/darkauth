@@ -55,6 +55,12 @@ Current v2 clients receive `darkauth_key_jwe` in the URL fragment. The token res
 
 Explicit legacy v1 clients receive `drk_jwe` in the fragment and `zk_drk_hash` in the token response. Keep that path only for apps that still depend on the legacy root-key delivery model.
 
+## Installed apps
+
+Open the system browser, listen on `127.0.0.1` or `[::1]` at a free port, and send that address as `redirect_uri`. The registered URI needs no port. Send the same `redirect_uri`, port included, to the token endpoint.
+
+DarkAuth always asks the user to approve these requests. `prompt=none` returns `consent_required`, so keep the app signed in with its refresh token.
+
 ## Common mistakes
 
 - Reusing a PKCE verifier across requests.

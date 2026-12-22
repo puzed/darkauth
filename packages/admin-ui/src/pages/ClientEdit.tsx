@@ -348,7 +348,7 @@ export default function ClientEdit({ mode = "edit" }: { mode?: "create" | "edit"
               />
               <Field
                 label="Redirect URIs"
-                hint="Where people return after signing in. One per line, and an exact match."
+                hint="Where people return after signing in. One per line, and an exact match, except that http://127.0.0.1 and http://[::1] accept any port. People approve the app every time when it returns to their own device."
               >
                 <Textarea
                   rows={3}

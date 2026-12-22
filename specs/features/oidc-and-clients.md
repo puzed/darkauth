@@ -14,6 +14,7 @@
 
 - Each client defines a unique ID, display name, `public` or `confidential` type, token endpoint authentication method, redirect URI allowlist, post-logout redirect URI allowlist, grant types, response types, scopes, and optional token lifetimes.
 - Redirect and post-logout redirect matching is exact. A URI that was not registered for that client is rejected.
+- One exception serves installed apps: a registered `http://127.0.0.1` or `http://[::1]` redirect URI matches any port when the scheme, address, path, and query are the same. `localhost` is never matched this way, and post-logout matching has no exception. The code stays bound to the URI that was requested, port included.
 - Clients can require organization selection and can be displayed as applications in the user dashboard.
 - Standard clients set `zkDelivery: "none"` and consume ordinary OIDC tokens with any conforming OIDC library.
 - ZK clients use `zkDelivery: "fragment-jwe"`, declare allowed JWE algorithms, encryption methods, and origins, and choose the implemented key-delivery version and key scope. `zkRequired` prevents completion without an unlocked user key.
@@ -25,14 +26,17 @@
 - A later authorization for the same client whose scopes are covered by the consent skips the approval screen and finalizes automatically, unless:
     - the client sets `rememberConsent: false` (default `true`);
     - the client requires organization selection and the user has other than exactly one eligible organization, or names an organization that is not that one;
-    - the request carries `prompt=consent`, `prompt=login`, or `prompt=select_account`.
+    - the request carries `prompt=consent`, `prompt=login`, or `prompt=select_account`;
+    - the redirect URI is native: a loopback address, `localhost`, or a custom scheme. Another program on the device can start the same request and receive the result, so the user approves each one.
+- The user UI marks an automatic finalization with `automatic=true`, and the server checks the remembered consent again before issuing a code. An address that only claims to be automatic returns `consent_required`, and the user UI shows the approval screen.
 - `prompt=login` and `prompt=select_account` require a fresh authentication for that request; an existing session cannot approve it.
 - With `prompt=none`, a request that cannot finalize silently returns `consent_required` or `login_required` to the redirect URI. If the browser then cannot restore the key without asking the user, it returns `interaction_required` rather than showing an unlock step.
 - Silent finalization is still bound to the registered redirect URI, PKCE, and a fresh `zk_pub`. ZK requests are included: the user UI restores ARK from the session unlock envelope and delivers CAK without a prompt.
 - New scopes, a lost organization membership, or a locked key that cannot be restored show the normal authorization screen. Approving it updates the consent.
 - Denying does not record or clear consent.
 - Access tokens carry `sid`, the sign-in that authorized them. Sessions created later from that token, such as organization switching, inherit it and are revoked with that sign-in.
-- `POST /authorize/restart` returns an expired authorization request to the client: it validates `client_id` and the exact registered `redirect_uri`, then returns that URI with `error=invalid_request` and the original `state`. The user UI sends the browser there rather than stranding it on an error page.
+- `POST /authorize/restart` returns an expired authorization request to the client: it validates `client_id` and the `redirect_uri` as authorization does, then returns that URI with `error=invalid_request` and the original `state`. The user UI sends the browser there rather than stranding it on an error page.
+- A password reset deletes every session, authorization code, and pending request of the user, so client refresh tokens stop working.
 - Users review and revoke consents in the portal. Revoking deletes the consent and revokes that client's refresh sessions for the user; the next authorization shows the approval screen.
 
 ## Upstream Federation

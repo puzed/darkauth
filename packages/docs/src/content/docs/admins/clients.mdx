@@ -23,6 +23,10 @@ Rotate a client secret when it may have been exposed, when a deployment process 
 
 Redirect URIs should be exact and boring. Avoid broad patterns, wildcard domains, and user-controlled origins. A redirect URI is where DarkAuth sends authorization results, so mistakes here can become account takeover paths.
 
+Installed apps can receive the result on a local port. Register `http://127.0.0.1/your/path` or `http://[::1]/your/path`, and the app may use any free port with that exact path and query. `localhost` and every other address stay exact, port included, because `localhost` can resolve to something other than the local machine.
+
+Any program on a computer can open a sign-in and claim a local port or a custom scheme, so DarkAuth cannot tell which app is asking. Requests that return to `127.0.0.1`, `[::1]`, `localhost`, or a custom scheme therefore ask for approval every time, even when the client remembers consent.
+
 Register separate clients for materially different apps or environments. A production app, staging app, and local dev app often deserve separate client records.
 
 ## Scopes and descriptions

@@ -145,4 +145,4 @@ If your OIDC library always obtains the JWKS URL from discovery, make the config
 
 For an isolated preview, set `server.issuer` to the preview's externally reachable HTTPS URL, configure the preview application's origin in `allowedOrigins`, and keep the configuration file private to that environment. Use only fictional identities and non-sensitive permissions.
 
-The mock intentionally accepts redirect URIs without a production client registry or consent policy. Restrict access to the preview and never treat it as a hardened identity boundary.
+The mock intentionally accepts redirect URIs without a production client registry or consent policy. Like DarkAuth, it answers `prompt=none` with `consent_required` when the request returns to a loopback address or a custom scheme. Restrict access to the preview and never treat it as a hardened identity boundary.

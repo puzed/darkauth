@@ -1,12 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
-import { InvalidRequestError, NotFoundError } from "../../errors.ts";
+import { InvalidRequestError, NotFoundError, OAuthError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { withRateLimit } from "../../middleware/rateLimit.ts";
 import { createAuthCode } from "../../models/authCodes.ts";
 import { consumePendingAuth, getPendingAuth } from "../../models/authorize.ts";
 import { getClient } from "../../models/clients.ts";
-import { recordUserClientConsent } from "../../models/consents.ts";
+import { recordUserClientConsent, resolveSilentConsent } from "../../models/consents.ts";
 import { resolveAuthorizationOrganizationContext } from "../../models/rbac.ts";
 import { isZkKeyUnlockRequired } from "../../models/scimPolicy.ts";
 import { getClientIp, logAuditEvent } from "../../services/audit.ts";
@@ -43,6 +43,7 @@ export const postAuthorizeFinalize = withRateLimit("opaque")(
       const Req = z.object({
         request_id: z.string().min(1),
         approve: z.enum(["true", "false"]).optional(),
+        automatic: z.enum(["true", "false"]).optional(),
         drk_hash: z.string().optional(),
         zk_key_hash: z.string().optional(),
         organization_id: z.string().uuid().optional(),
@@ -97,6 +98,22 @@ export const postAuthorizeFinalize = withRateLimit("opaque")(
           redirect_uri: pendingRequest.redirectUri,
         });
         return;
+      }
+
+      const client = await getClient(context, pendingRequest.clientId);
+      if (parsed.automatic === "true") {
+        const consented =
+          client &&
+          (await resolveSilentConsent(context, client, {
+            userSub: sessionData.sub,
+            scope: pendingRequest.scope,
+            prompt: pendingRequest.prompt,
+            redirectUri: pendingRequest.redirectUri,
+            organizationId: pendingRequest.organizationId,
+          }));
+        if (!consented) {
+          throw new OAuthError("consent_required", "This request needs the user's approval");
+        }
       }
 
       // Create authorization code
@@ -174,7 +191,6 @@ export const postAuthorizeFinalize = withRateLimit("opaque")(
         signInId: sessionData.signInId ?? null,
       });
 
-      const client = await getClient(context, consumedPendingRequest.clientId);
       if (client?.rememberConsent) {
         await recordUserClientConsent(context, {
           userSub: sessionData.sub,
@@ -244,6 +260,7 @@ export const postAuthorizeFinalize = withRateLimit("opaque")(
 const Req = z.object({
   request_id: z.string().min(1),
   approve: z.enum(["true", "false"]).optional(),
+  automatic: z.enum(["true", "false"]).optional(),
   drk_hash: z.string().optional(),
   zk_key_hash: z.string().optional(),
   organization_id: z.string().uuid().optional(),

@@ -408,7 +408,9 @@ export default function Authorize({
     "none"
   );
 
-  const returnRequestToApp = async (error: "invalid_request" | "interaction_required") => {
+  const returnRequestToApp = async (
+    error: "invalid_request" | "interaction_required" | "consent_required"
+  ) => {
     const url = new URL(window.location.href);
     const clientId = url.searchParams.get("client_id") || authRequest.clientId || "";
     const redirectUri = url.searchParams.get("redirect_uri") || "";
@@ -430,6 +432,7 @@ export default function Authorize({
 
   const submitAuthorization = async (request: {
     approve: boolean;
+    automatic?: boolean;
     drkHash?: string;
     zkKeyHash?: string;
   }) => {
@@ -511,10 +514,11 @@ export default function Authorize({
     }
   };
 
-  const finalizeWithZk = async (ark: Uint8Array) => {
+  const finalizeWithZk = async (ark: Uint8Array, automatic = false) => {
     const delivery = await createZkDelivery(ark);
     const authResponse = await submitAuthorization({
       approve: true,
+      automatic,
       drkHash: "drkHash" in delivery ? delivery.drkHash : undefined,
       zkKeyHash: "zkKeyHash" in delivery ? delivery.zkKeyHash : undefined,
     });
@@ -734,18 +738,21 @@ export default function Authorize({
         }
         try {
           setKeyUnlocked(true);
-          await finalizeWithZk(ark);
+          await finalizeWithZk(ark, auto);
           return true;
         } finally {
           cryptoService.clearSensitiveData(ark);
         }
       }
 
-      const authResponse = await submitAuthorization({ approve });
+      const authResponse = await submitAuthorization({ approve, automatic: auto });
       logger.info({ requestId: authRequest.requestId, approve }, "[Authorize] finalize without ZK");
       window.location.href = authResponse.redirectUrl;
       return true;
     } catch (error) {
+      if (auto && error instanceof Error && error.message === "consent_required") {
+        return silentRequest && (await returnRequestToApp("consent_required"));
+      }
       logger.error(error, "Authorization failed");
 
       let errorMessage = "Authorization failed. Please try again.";
