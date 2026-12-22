@@ -106,12 +106,12 @@
   opacity: 0;
   color: #64748b;
 }
-.card:hover .menuButton {
-  opacity: 1;
-}
-
 .menuButton:hover {
   background: rgba(15, 23, 42, 0.08);
+}
+
+.card:hover .menuButton {
+  opacity: 1;
 }
 
 :global(.dark) .menuButton {

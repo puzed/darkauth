@@ -99,14 +99,14 @@
   transition: border-color var(--da-transition);
 }
 
-.card:hover:not(.cardDisabled) {
-  border-color: var(--da-color-border-strong);
-}
-
 .card:has(:checked) {
   border-color: var(--da-color-selection-border);
   background: var(--da-color-selection-bg);
   color: var(--da-color-selection-text);
+}
+
+.card:hover:not(.cardDisabled) {
+  border-color: var(--da-color-border-strong);
 }
 
 .cardDisabled {

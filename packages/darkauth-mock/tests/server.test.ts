@@ -87,6 +87,27 @@ test("serves discovery and JWKS for OIDC verification", async () => {
   assert.equal(jwks.keys[0].kid, "darkauth-mock-dev-ed25519");
 });
 
+test("allows credentials only for listed origins", async () => {
+  const cors = async (url: string, origin: string) => {
+    const { headers } = await fetch(`${url}/.well-known/openid-configuration`, { headers: { origin } });
+    return [headers.get("access-control-allow-origin"), headers.get("access-control-allow-credentials")];
+  };
+  assert.deepEqual(await cors(baseUrl, "http://localhost:3000"), ["http://localhost:3000", "true"]);
+  assert.deepEqual(await cors(baseUrl, "https://other.test"), [null, null]);
+
+  const open = createDarkAuthMockServer({ ...config, allowedOrigins: ["*", "http://localhost:3000"] }, signingKey);
+  await new Promise<void>((resolve) => open.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = open.address();
+    assert(address && typeof address === "object");
+    const url = `http://127.0.0.1:${address.port}`;
+    assert.deepEqual(await cors(url, "http://localhost:3000"), ["http://localhost:3000", "true"]);
+    assert.deepEqual(await cors(url, "https://other.test"), ["*", null]);
+  } finally {
+    await new Promise<void>((resolve) => open.close(() => resolve()));
+  }
+});
+
 test("renders demo users grouped by organization", async () => {
   const page = await (await fetch(`${baseUrl}/authorize?client_id=atlas`)).text();
   assert.match(page, /Choose a local Atlas identity/);

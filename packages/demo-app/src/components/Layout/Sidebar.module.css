@@ -62,12 +62,12 @@
   font-weight: 500;
 }
 
-:global(.dark) .navLink {
-  color: #e2e8f0;
-}
-
 .navLink:hover {
   background: rgba(0, 0, 0, 0.04);
+}
+
+:global(.dark) .navLink {
+  color: #e2e8f0;
 }
 
 :global(.dark) .navLink:hover {
