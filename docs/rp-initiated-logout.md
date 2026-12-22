@@ -74,7 +74,7 @@ When no valid `id_token_hint` is provided:
 ## Registering Post-Logout Redirect URIs
 
 Per-client Post-Logout Redirect URIs are configured in the admin UI under
-Clients → edit client → "Post-Logout Redirect URIs". The list is an exact-match allowlist, one URI
+Clients → the client → Sign-in → "Sign-out redirect URIs". The list is an exact-match allowlist, one URI
 per line.
 
 ## First-Party Logout
