@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { withRateLimit } from "../../middleware/rateLimit.ts";
-import { initOtp } from "../../models/otp.ts";
+import { initOtp, requireOtpSetupAccess } from "../../models/otp.ts";
 import { requireSession } from "../../services/sessions.ts";
 import type { Context, ControllerSchema } from "../../types.ts";
 import { withAudit } from "../../utils/auditWrapper.ts";
@@ -15,6 +15,7 @@ export const postOtpSetupInit = withAudit({ eventType: "OTP_SETUP_INIT", resourc
     response: ServerResponse
   ): Promise<void> {
     const session = await requireSession(context, request, false);
+    await requireOtpSetupAccess(context, "user", session.sub as string, session);
     const { secret, provisioningUri } = await initOtp(context, "user", session.sub as string);
     sendJson(response, 200, { secret, provisioning_uri: provisioningUri });
   })

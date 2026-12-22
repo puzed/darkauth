@@ -22,6 +22,7 @@ import {
   getRefreshTokenTtlSeconds,
   getSession,
   getSessionTtlSeconds,
+  isSignInOtpVerified,
   issueRefreshTokenCookie,
   issueSessionCookies,
   refreshSessionWithToken,
@@ -431,6 +432,7 @@ export const postTokenOrganization = withRateLimit("token")(
           scope: grantedScope,
           keyState: "locked",
           parentSignInId: organizationSignInId,
+          otpVerified: await isSignInOtpVerified(context, user.sub, organizationSignInId),
         } satisfies SessionData;
         const s = await createSession(context, "user", sessionData);
         tokenResponse.refresh_token = s.refreshToken;
@@ -519,9 +521,17 @@ export const postToken = withRateLimit("token")(
           await import("../../models/rbac.ts");
         const refreshActor = await getActorFromRefreshToken(context, refreshToken);
         const existingUserSessionData = existingSessionData as SessionData | null;
+        let otpVerified = existingUserSessionData?.otpVerified === true;
         if (existingUserSessionData && refreshActor?.userSub) {
           const existingOtpRequired = await isUserOtpRequired(context, refreshActor.userSub);
-          if (existingOtpRequired && existingUserSessionData?.otpVerified !== true) {
+          if (existingOtpRequired && !otpVerified) {
+            otpVerified = await isSignInOtpVerified(
+              context,
+              refreshActor.userSub,
+              existingUserSessionData.parentSignInId
+            );
+          }
+          if (existingOtpRequired && !otpVerified) {
             throw new InvalidGrantError("OTP verification required");
           }
         }
@@ -532,12 +542,13 @@ export const postToken = withRateLimit("token")(
           }
           throw new InvalidGrantError("Invalid or expired refresh token");
         }
-        const sessionData = await getSession(context, rotated.sessionId);
+        const rotatedSessionData = await getSession(context, rotated.sessionId);
+        const sessionData = rotatedSessionData && { ...rotatedSessionData, otpVerified };
         const sessionActor = await getActorFromSessionId(context, rotated.sessionId);
         if (!sessionData || !sessionActor?.userSub)
           throw new InvalidGrantError("Invalid or expired refresh token");
         const otpRequired = await isUserOtpRequired(context, sessionActor.userSub);
-        if (otpRequired && (sessionData as SessionData).otpVerified !== true) {
+        if (otpRequired && !otpVerified) {
           throw new InvalidGrantError("OTP verification required");
         }
         const { getUserBySub } = await import("../../models/users.ts");
@@ -584,7 +595,10 @@ export const postToken = withRateLimit("token")(
             organizationSlug: organizationSlug || undefined,
             otpRequired,
           });
-        } else if ((sessionData as SessionData).otpRequired !== otpRequired) {
+        } else if (
+          rotatedSessionData?.otpRequired !== otpRequired ||
+          (rotatedSessionData.otpVerified === true) !== otpVerified
+        ) {
           await updateSession(context, rotated.sessionId, {
             ...(sessionData as SessionData),
             otpRequired,
@@ -984,6 +998,7 @@ export const postToken = withRateLimit("token")(
           scope: grantedScope,
           keyState: "locked",
           parentSignInId: authCode.signInId ?? undefined,
+          otpVerified: await isSignInOtpVerified(context, user.sub, authCode.signInId),
         } satisfies SessionData;
         const s = await createSession(context, "user", sessionData);
         tokenResponse.refresh_token = s.refreshToken;

@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { withRateLimit } from "../../middleware/rateLimit.ts";
-import { verifyOtpSetup } from "../../models/otp.ts";
+import { requireOtpSetupAccess, verifyOtpSetup } from "../../models/otp.ts";
 import {
   getRefreshTokenTtlSeconds,
   getSessionId,
@@ -30,6 +30,7 @@ export const postOtpSetupVerify = withAudit({
     const raw = parseJsonSafely(body);
     const Req = z.object({ code: z.string().min(1) });
     const { code } = Req.parse(raw);
+    await requireOtpSetupAccess(context, "user", session.sub as string, session);
     const { backupCodes } = await verifyOtpSetup(context, "user", session.sub as string, code);
     const sid = getSessionId(request);
     if (sid) {

@@ -11,6 +11,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import api from "../services/api";
+import { afterOtpPath, otpVerifyPath } from "../services/otpNavigation";
 import { completePendingUnlock } from "../services/pendingUnlock";
 import styles from "./OtpFlow.module.css";
 
@@ -31,7 +32,7 @@ export default function OtpFlow() {
         setLoading(true);
         const s = await api.getOtpStatus();
         if (s.enabled && !s.verified) {
-          navigate("/otp/verify", { replace: true });
+          navigate(otpVerifyPath(window.location.search), { replace: true });
           return;
         }
         if (!s.enabled) {
@@ -41,7 +42,7 @@ export default function OtpFlow() {
           setStep("setup");
           return;
         }
-        window.location.replace("/apps");
+        window.location.replace(afterOtpPath(window.location.search));
       } catch (e) {
         setError(e instanceof Error ? e.message : "Failed to load OTP status");
       } finally {
@@ -79,7 +80,10 @@ export default function OtpFlow() {
           authenticator.
         </Alert>
         <BackupCodes codes={backupCodes} />
-        <Button fullWidth onClick={() => window.location.replace("/apps")}>
+        <Button
+          fullWidth
+          onClick={() => window.location.replace(afterOtpPath(window.location.search))}
+        >
           Continue
         </Button>
       </div>

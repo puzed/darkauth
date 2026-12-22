@@ -5,6 +5,8 @@
 - DarkAuth supports TOTP for both `user` and `admin` cohorts. OTP records are cohort-bound; an admin OTP cannot satisfy a user session and vice versa.
 - Setup generates a secret and provisioning URI, then requires a valid TOTP before activation. The secret is encrypted at rest with the server KEK.
 - Setup completion returns one-time backup codes. Backup codes are stored as Argon2 hashes, can each be consumed once, and are never recoverable from storage.
+- Replacing an authenticator keeps the active secret and backup codes working until a code from the new authenticator is verified. An abandoned replacement changes nothing.
+- When an authenticator is active, setup and replacement require a session that has already completed OTP, for both cohorts. A password-only session cannot replace the second factor.
 - Verification applies configured timestep skew, rejects replay of an already-used timestep, counts failures, and enforces temporary lockout and endpoint rate limits.
 - A completed MFA session is represented in issued identity claims with password and OTP authentication methods and an MFA `acr`.
 
@@ -12,10 +14,14 @@
 
 - Global OTP enablement gates OTP behavior.
 - Admin OTP requirement is controlled by the admin OTP policy.
-- User OTP requirement is organization-based: login checks all active memberships, and any membership whose organization has `force_otp = true` requires OTP.
+- User OTP is required when the user has an active authenticator, or when any active membership belongs to an organization with `force_otp = true`. `isUserOtpRequired` in `packages/api/src/models/rbac.ts` is the single source of this decision.
+- An authenticator that was never verified does not create a requirement.
+- The requirement applies equally to password, passkey, and federated login, and is evaluated on every request, so it also covers sessions created before the authenticator was enabled.
 - `organizations.force_otp` defaults to `false`, including for the default organization. It can be changed through organization administration.
 - If OTP is required and no verified OTP configuration exists, the user must complete setup. If one exists, the login session remains partial until `/api/user/otp/verify` succeeds.
-- Changing the selected organization does not erase an OTP requirement established by another active membership.
+- Changing the selected organization does not erase an OTP requirement or a completed OTP verification.
+- Client refresh sessions inherit OTP completion from the sign-in that authorized them. Refresh fails with `invalid_grant` when OTP is required and that sign-in never completed it.
+- The OTP step preserves a pending authorization request and returns the user to it.
 
 ## Passkey Authentication
 
@@ -24,7 +30,7 @@
 - Registration and authentication validate expected origin, RP ID, challenge, credential public key, and signature counter.
 - WebAuthn requests set user verification to `preferred`, and server verification uses `requireUserVerification: false`. User verification is recorded when supplied but is not required for a valid DarkAuth passkey ceremony.
 - Credentials record transports, counters, backup eligibility/state, observed user verification, PRF support, label, use time, and revocation state. A revoked credential cannot sign in.
-- Successful passkey login creates normal user session and refresh cookies and evaluates email/account, organization force-OTP, and SCIM policy just like password login.
+- Successful passkey login creates normal user session and refresh cookies and evaluates email/account, OTP, and SCIM policy just like password login.
 
 ## Passkey PRF and Key Unlock
 

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createTestServers, destroyTestServers, TestServers } from '../../../setup/server.js';
 import { installDarkAuth } from '../../../setup/install.js';
 import { FIXED_TEST_ADMIN } from '../../../fixtures/testData.js';
-import { establishAdminSession, getAdminSession } from '../../../setup/helpers/auth.js';
+import { establishAdminSession, getAdminSession, rememberAdminOtpSecret } from '../../../setup/helpers/auth.js';
 import { totp, base32 } from '@DarkAuth/api/src/utils/totp.ts';
 
 test.describe('Authentication - Login', () => {
@@ -92,6 +92,7 @@ test.describe('Authentication - Login', () => {
       body: JSON.stringify({ code }),
     });
     if (!verifyRes.ok) throw new Error(`admin otp setup verify failed: ${verifyRes.status}`);
+    rememberAdminOtpSecret(servers, FIXED_TEST_ADMIN, initJson.secret);
     await establishAdminSession(page.context(), servers, {
       email: FIXED_TEST_ADMIN.email,
       password: FIXED_TEST_ADMIN.password,

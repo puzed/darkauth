@@ -971,6 +971,7 @@ export const otpConfigs = pgTable(
     cohort: text("cohort").notNull(),
     subjectId: text("subject_id").notNull(),
     secretEnc: bytea("secret_enc").notNull(),
+    pendingSecretEnc: bytea("pending_secret_enc"),
     verified: boolean("verified").default(false).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
