@@ -31,7 +31,7 @@
     "check:fix": "pnpm -r --if-present check:fix",
     "tidy": "pnpm -r --if-present tidy",
     "test": "pnpm test:release && pnpm -r --if-present test",
-    "test:release": "node --test scripts/release-notes-config.test.mjs",
+    "test:release": "node --test scripts/release-notes-config.test.mjs scripts/verify-live-ui.test.mjs",
     "db:push": "pnpm --filter @DarkAuth/api db:push",
     "db:generate": "pnpm --filter @DarkAuth/api db:generate",
     "db:migrate": "pnpm --filter @DarkAuth/api db:migrate",
