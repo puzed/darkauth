@@ -339,6 +339,10 @@ export const postTokenOrganization = withRateLimit("token")(
       if (!user) throw new InvalidGrantError("User not found");
 
       const organizationSignInId = typeof payload.sid === "string" ? payload.sid : undefined;
+      const otpVerified = await isSignInOtpVerified(context, user.sub, organizationSignInId);
+      if (client.requireTwoFactor && !otpVerified) {
+        throw new InvalidGrantError("Two-factor authentication required");
+      }
       const { getUserOrgAccess, resolveOrganizationContext } = await import("../../models/rbac.ts");
       const { organizationId, organizationSlug } = await resolveOrganizationContext(
         context,
@@ -432,7 +436,7 @@ export const postTokenOrganization = withRateLimit("token")(
           scope: grantedScope,
           keyState: "locked",
           parentSignInId: organizationSignInId,
-          otpVerified: await isSignInOtpVerified(context, user.sub, organizationSignInId),
+          otpVerified,
         } satisfies SessionData;
         const s = await createSession(context, "user", sessionData);
         tokenResponse.refresh_token = s.refreshToken;
@@ -474,6 +478,7 @@ export const postToken = withRateLimit("token")(
         if (!refreshToken) throw new InvalidRequestError("refresh_token is required");
         let providedClientId: string | undefined;
         let clientAuthOk = false;
+        let clientRequiresTwoFactor = false;
         const credentials = readClientSecretCredentials(request, tokenRequest);
         if (credentials) {
           const client = await (await import("../../models/clients.ts")).getClient(
@@ -491,6 +496,7 @@ export const postToken = withRateLimit("token")(
             credentials.clientSecret
           );
           providedClientId = client.clientId;
+          clientRequiresTwoFactor = client.requireTwoFactor;
           clientAuthOk = true;
         } else {
           if (!tokenRequest.client_id)
@@ -507,6 +513,7 @@ export const postToken = withRateLimit("token")(
           if (!client.grantTypes.includes("refresh_token"))
             throw new UnauthorizedClientError("refresh_token grant not allowed for this client");
           providedClientId = client.clientId;
+          clientRequiresTwoFactor = client.requireTwoFactor;
           clientAuthOk = true;
         }
         if (!clientAuthOk) throw new UnauthorizedClientError("Client authentication failed");
@@ -523,7 +530,8 @@ export const postToken = withRateLimit("token")(
         const existingUserSessionData = existingSessionData as SessionData | null;
         let otpVerified = existingUserSessionData?.otpVerified === true;
         if (existingUserSessionData && refreshActor?.userSub) {
-          const existingOtpRequired = await isUserOtpRequired(context, refreshActor.userSub);
+          const existingOtpRequired =
+            clientRequiresTwoFactor || (await isUserOtpRequired(context, refreshActor.userSub));
           if (existingOtpRequired && !otpVerified) {
             otpVerified = await isSignInOtpVerified(
               context,

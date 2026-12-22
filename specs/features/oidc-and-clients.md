@@ -16,6 +16,7 @@
 - Redirect and post-logout redirect matching is exact. A URI that was not registered for that client is rejected.
 - One exception serves installed apps: a registered `http://127.0.0.1` or `http://[::1]` redirect URI matches any port when the scheme, address, path, and query are the same. `localhost` is never matched this way, and post-logout matching has no exception. The code stays bound to the URI that was requested, port included.
 - Clients can require organization selection and can be displayed as applications in the user dashboard.
+- Clients can require two-factor authentication for every user who signs in to them. See [`otp-and-passkeys.md`](otp-and-passkeys.md#per-client-requirement).
 - Standard clients set `zkDelivery: "none"` and consume ordinary OIDC tokens with any conforming OIDC library.
 - ZK clients use `zkDelivery: "fragment-jwe"`, declare allowed JWE algorithms, encryption methods, and origins, and choose the implemented key-delivery version and key scope. `zkRequired` prevents completion without an unlocked user key.
 - ZK delivery is an extension to the authorization-code flow; it does not change client authentication, redirect validation, code binding, or token validation rules.

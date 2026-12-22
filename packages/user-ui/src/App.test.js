@@ -26,7 +26,7 @@ test("the authorize route is gated on OTP like every other protected route", () 
     source.indexOf('path="/authorize"'),
     source.indexOf('path="/switch-org"')
   );
-  const gate = authorizeRoute.indexOf("<OtpGate>");
+  const gate = authorizeRoute.indexOf("<OtpGate required={authRequest.requireTwoFactor}>");
   const render = authorizeRoute.indexOf("<Authorize authRequest={authRequest}");
   assert.notEqual(gate, -1);
   assert.ok(gate < render);
