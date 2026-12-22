@@ -35,6 +35,8 @@ export function DashboardLayout({ children, adminSession, onLogout }: DashboardL
             <button
               type="button"
               className={styles.menuButton}
+              aria-label="Open menu"
+              aria-expanded={isSidebarOpen}
               onClick={() => setIsSidebarOpen(true)}
             >
               <Menu className={styles.menuIcon} />
