@@ -288,6 +288,13 @@
       "when": 1797946001000,
       "tag": "0042_design_system_wording_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797946002000,
+      "tag": "0043_otp_pending_secret",
+      "breakpoints": true
     }
   ]
 }

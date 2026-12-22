@@ -233,7 +233,12 @@ export default function Login({
       const session = await apiService.getSession();
       if (session.otpRequired && !session.otpVerified) {
         if (prfResult) cryptoService.clearSensitiveData(prfResult);
-        window.location.replace("/otp/verify");
+        onLogin({
+          sub: finish.sub,
+          name: session.name,
+          email: session.email,
+          keyState: "locked",
+        });
         return;
       }
       if (prfResult && finish.unlock?.envelope) {

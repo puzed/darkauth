@@ -164,6 +164,9 @@ describe("User OPAQUE Login Finish", () => {
               })
             ),
           },
+          otpConfigs: {
+            findFirst: mock.fn(() => Promise.resolve(null)),
+          },
           settings: {
             findFirst: mock.fn(() => Promise.resolve(null)),
           },
@@ -244,6 +247,19 @@ describe("User OPAQUE Login Finish", () => {
     assert.equal(response.json.user.sub, "user-123");
     assert.equal(response.json.adminRequired, undefined);
     assert.equal(finishLogin.mock.calls[0]?.arguments?.[1], "session-id");
+  });
+
+  test("requires OTP when the user has an active authenticator", async () => {
+    context.db.query.otpConfigs.findFirst = mock.fn(() => Promise.resolve({ verified: true }));
+
+    await postOpaqueLoginFinish(
+      context,
+      request as IncomingMessage,
+      response as unknown as ServerResponse
+    );
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json.otpRequired, true);
   });
 
   test("decodes encrypted identity when KEK available", async () => {

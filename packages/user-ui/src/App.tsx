@@ -28,6 +28,7 @@ import { useBranding } from "./hooks/useBranding";
 import apiService, { type UserOrganization } from "./services/api";
 import { clearAllDrk } from "./services/drkStorage";
 import { logger } from "./services/logger";
+import { otpSetupPath, otpVerifyPath } from "./services/otpNavigation";
 import { clearAllUnlockedArks } from "./services/unlockedArk";
 
 interface SessionData {
@@ -584,10 +585,12 @@ function AppContent() {
             ) : sessionData.passwordResetRequired ? (
               <Navigate to="/security/password" replace />
             ) : (
-              <SwitchOrg
-                sessionData={sessionData}
-                onOrganizationChanged={updateSessionOrganization}
-              />
+              <OtpGate>
+                <SwitchOrg
+                  sessionData={sessionData}
+                  onOrganizationChanged={updateSessionOrganization}
+                />
+              </OtpGate>
             )
           }
         />
@@ -700,7 +703,8 @@ function OtpGate({ children }: { children: React.ReactNode }) {
       const otpRequired = !!session?.otpRequired || !!status?.required;
       const otpVerified = !!session?.otpVerified;
       if (!cancelled && otpRequired && !otpVerified) {
-        setRedirect(status && !status.enabled ? "/otp/setup?forced=1" : "/otp/verify");
+        const search = window.location.search;
+        setRedirect(status && !status.enabled ? otpSetupPath(search) : otpVerifyPath(search));
       }
       if (!cancelled) {
         setReady(true);

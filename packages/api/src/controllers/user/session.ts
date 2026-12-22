@@ -182,8 +182,8 @@ export async function postSessionOrganization(
     ...sessionData,
     organizationId: organization.organizationId,
     organizationSlug: organization.slug || undefined,
-    otpRequired: organization.forceOtp,
-    otpVerified: organization.forceOtp ? sessionData.otpVerified === true : false,
+    otpRequired: await isUserOtpRequired(context, sessionData.sub),
+    otpVerified: sessionData.otpVerified === true,
   };
   await updateSession(context, sessionId, nextSessionData);
 

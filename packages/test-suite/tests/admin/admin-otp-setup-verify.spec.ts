@@ -3,7 +3,7 @@ import { createTestServers, destroyTestServers, type TestServers } from '../../s
 import { installDarkAuth } from '../../setup/install.js';
 import { FIXED_TEST_ADMIN } from '../../fixtures/testData.js';
 import { totp, base32 } from '@DarkAuth/api/src/utils/totp.ts';
-import { establishAdminSession, getAdminSession } from '../../setup/helpers/auth.js';
+import { establishAdminSession, getAdminSession, rememberAdminOtpSecret } from '../../setup/helpers/auth.js';
 
 test.describe('Admin - OTP setup and verify (UI)', () => {
   let servers: TestServers;
@@ -59,6 +59,7 @@ test.describe('Admin - OTP setup and verify (UI)', () => {
       body: JSON.stringify({ code })
     });
     if (!verifyRes.ok) throw new Error(`OTP setup verify failed: ${verifyRes.status}`);
+    rememberAdminOtpSecret(servers, FIXED_TEST_ADMIN, initJson.secret);
     await establishAdminSession(page.context(), servers, {
       email: FIXED_TEST_ADMIN.email,
       password: FIXED_TEST_ADMIN.password,

@@ -2,6 +2,7 @@ import { Button, CodeInput, Field, Form, SegmentedControl } from "@DarkAuth/ui";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import api from "../services/api";
+import { afterOtpPath, otpSetupPath } from "../services/otpNavigation";
 import { completePendingUnlock } from "../services/pendingUnlock";
 import AuthFrame from "./AuthFrame";
 
@@ -23,7 +24,7 @@ export default function OtpVerifyView() {
         statusChecked = true;
         statusRequired = !!s.required;
         if (!s.enabled) {
-          navigate("/otp/setup?forced=1", { replace: true });
+          navigate(otpSetupPath(window.location.search), { replace: true });
           return;
         }
       } catch {}
@@ -31,7 +32,7 @@ export default function OtpVerifyView() {
         const session = await api.getSession();
         const requiresOtp = !!session.otpRequired || statusRequired;
         if (session.otpVerified || (statusChecked && !requiresOtp)) {
-          navigate("/apps", { replace: true });
+          navigate(afterOtpPath(window.location.search), { replace: true });
         }
       } catch {}
     })();
@@ -54,7 +55,7 @@ export default function OtpVerifyView() {
     try {
       await api.otpVerify(code);
       await completePendingUnlock();
-      window.location.replace("/apps");
+      window.location.replace(afterOtpPath(window.location.search));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Verification failed");
     } finally {
