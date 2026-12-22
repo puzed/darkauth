@@ -14,13 +14,13 @@
     "tidy": "astro check"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.42.3",
-    "astro": "^7.3.4",
-    "sharp": "^0.35.4",
+    "@astrojs/starlight": "^0.43.3",
+    "astro": "^7.5.2",
+    "sharp": "^0.35.6",
     "upload-to-bunny": "^3.0.0"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.10",
+    "@astrojs/check": "^0.9.12",
     "typescript": "^6.0.3"
   }
 }

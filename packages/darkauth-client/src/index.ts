@@ -84,10 +84,7 @@ export type DarkAuthSessionInfo = {
 };
 
 export type DarkAuthErrorCode =
-  | "unauthenticated_session"
-  | "invalid_organization"
-  | "org_context_required"
-  | "request_failed";
+  "unauthenticated_session" | "invalid_organization" | "org_context_required" | "request_failed";
 
 export class DarkAuthError extends Error {
   code: DarkAuthErrorCode;

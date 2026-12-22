@@ -28,9 +28,10 @@ access-token `permissions` only include permissions that were also granted as sc
 accepts access tokens and returns `name` for `profile` and `email`/`email_verified` for `email`.
 
 Refresh tokens are single use: each refresh returns a new one. Browser apps on an
-`allowedOrigins` origin can call `/token` cross-origin in the SDK's `refreshMode: "token"`. Ending
-the session at `/api/logout` with an `id_token_hint` revokes that sign-in's refresh tokens. State
-lives in memory, so restarting the mock signs everyone out.
+`allowedOrigins` origin can call `/token` cross-origin in the SDK's `refreshMode: "token"`. A `*`
+entry allows any other origin without credentials, so list each app origin that uses the SDK's
+default `credentials: "include"`. Ending the session at `/api/logout` with an `id_token_hint` revokes
+that sign-in's refresh tokens. State lives in memory, so restarting the mock signs everyone out.
 
 ## Zero-knowledge clients
 

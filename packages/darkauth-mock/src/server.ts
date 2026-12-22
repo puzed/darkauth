@@ -169,7 +169,7 @@ export function discovery(config: MockConfig) {
 
 async function continueAuthorize(config: MockConfig, state: State, body: URLSearchParams) {
   const redirectUri = required(body, "redirect_uri");
-  const oauthState = required(body, "state");
+  const requestState = required(body, "state");
   const client = requireClient(config, required(body, "client_id"));
   const codeChallenge = required(body, "code_challenge");
   const scope = grantedScope(client, body.get("scope") || "");
@@ -182,7 +182,7 @@ async function continueAuthorize(config: MockConfig, state: State, body: URLSear
   const code = randomUUID();
   const callback = new URL(redirectUri);
   callback.searchParams.set("code", code);
-  callback.searchParams.set("state", oauthState);
+  callback.searchParams.set("state", requestState);
   const zkPub = body.get("zk_pub");
   let keyHash: string | undefined;
   if (client.keyDelivery === "v2" && zkPub) {
@@ -193,7 +193,7 @@ async function continueAuthorize(config: MockConfig, state: State, body: URLSear
       keyId: profile.keyId,
       clientId: client.id,
       organizationId: keyScoped ? organizationId : undefined,
-      state: oauthState,
+      state: requestState,
       redirectUri,
     });
     keyHash = delivery.keyHash;
@@ -416,10 +416,12 @@ function invalidGrant(message: string) {
 
 function applyCors(config: MockConfig, request: IncomingMessage, response: ServerResponse) {
   const origin = request.headers.origin;
-  if (typeof origin === "string" && (config.allowedOrigins.includes(origin) || config.allowedOrigins.includes("*"))) {
+  response.setHeader("vary", "origin");
+  if (typeof origin === "string" && origin !== "*" && config.allowedOrigins.includes(origin)) {
     response.setHeader("access-control-allow-origin", origin);
     response.setHeader("access-control-allow-credentials", "true");
-    response.setHeader("vary", "origin");
+  } else if (config.allowedOrigins.includes("*")) {
+    response.setHeader("access-control-allow-origin", "*");
   }
   response.setHeader("access-control-allow-methods", "GET,POST,OPTIONS");
   response.setHeader("access-control-allow-headers", "content-type,authorization");
