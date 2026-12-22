@@ -71,40 +71,45 @@ type ChoiceGroupProps<Value extends string> = {
 
 export function RadioCards<Value extends string>({
   label,
+  hint,
+  name,
   value,
   onValueChange,
   options,
+  hideLabel,
   className,
-}: ChoiceGroupProps<Value>) {
+}: ChoiceGroupProps<Value> & { name?: string; hint?: ReactNode; hideLabel?: boolean }) {
   const id = useId();
   return (
-    <RadixRadio.Root
-      aria-label={label}
-      value={value ?? null}
-      onValueChange={(next) => onValueChange(next as Value)}
-      className={cx(styles.cards, className)}
-    >
+    <fieldset className={cx(styles.cards, className)}>
+      <legend className={hideLabel ? styles.visuallyHidden : styles.legend}>{label}</legend>
+      {hint && <div className={styles.hint}>{hint}</div>}
       {options.map((option) => (
         <label
           key={option.value}
-          htmlFor={`${id}-${option.value}`}
           className={cx(styles.card, option.disabled && styles.cardDisabled)}
         >
-          <RadixRadio.Item
-            id={`${id}-${option.value}`}
+          <input
+            type="radio"
+            name={name ?? id}
             value={option.value}
+            checked={value === option.value}
             disabled={option.disabled}
+            onChange={() => onValueChange(option.value)}
+            aria-describedby={option.hint ? `${id}-${option.value}-hint` : undefined}
             className={styles.radio}
-          >
-            <RadixRadio.Indicator className={styles.radioIndicator} />
-          </RadixRadio.Item>
+          />
           <span className={styles.cardText}>
             <span className={styles.cardLabel}>{option.label}</span>
-            {option.hint && <span className={styles.hint}>{option.hint}</span>}
+            {option.hint && (
+              <span id={`${id}-${option.value}-hint`} aria-hidden="true" className={styles.hint}>
+                {option.hint}
+              </span>
+            )}
           </span>
         </label>
       ))}
-    </RadixRadio.Root>
+    </fieldset>
   );
 }
 

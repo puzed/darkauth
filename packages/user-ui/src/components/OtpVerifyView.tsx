@@ -1,14 +1,12 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { Button, CodeInput, Field, Form, SegmentedControl } from "@DarkAuth/ui";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import api from "../services/api";
 import { completePendingUnlock } from "../services/pendingUnlock";
-import AuthViewFrame from "./AuthViewFrame";
-import Button from "./Button";
-import btnStyles from "./Login.module.css";
+import AuthFrame from "./AuthFrame";
 
 export default function OtpVerifyView() {
   const navigate = useNavigate();
-  const uid = useId();
   const [code, setCode] = useState("");
   const [useBackup, setUseBackup] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,84 +63,66 @@ export default function OtpVerifyView() {
   };
 
   return (
-    <AuthViewFrame>
-      <div className={btnStyles.authContainer}>
-        <h2 className={btnStyles.formTitle}>Two-Factor Verification</h2>
-        <form ref={formRef} className={btnStyles.form} onSubmit={handleSubmit}>
-          <fieldset className={btnStyles.segmented} aria-label="Verification method">
-            <button
-              type="button"
-              className={!useBackup ? btnStyles.segmentActive : btnStyles.segment}
-              onClick={() => {
-                setCode("");
-                setUseBackup(false);
-              }}
-            >
-              Authenticator code
-            </button>
-            <button
-              type="button"
-              className={useBackup ? btnStyles.segmentActive : btnStyles.segment}
-              onClick={() => {
-                setCode("");
-                setUseBackup(true);
-              }}
-            >
-              Backup code
-            </button>
-          </fieldset>
-          <div className={btnStyles.formGroup}>
-            <label className={btnStyles.formLabel} htmlFor={`${uid}-otp`}>
-              {useBackup ? "Enter backup code" : "Enter the code from your authentication app"}
-            </label>
-            <input
-              id={`${uid}-otp`}
-              className={btnStyles.formInput}
-              ref={inputRef}
-              value={code}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (useBackup) {
-                  const cleaned = value
-                    .replace(/[^0-9A-Za-z]/g, "")
-                    .toUpperCase()
-                    .slice(0, 12);
-                  const formatted =
-                    cleaned.length <= 4
-                      ? cleaned
-                      : cleaned.length <= 8
-                        ? `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`
-                        : `${cleaned.slice(0, 4)}-${cleaned.slice(4, 8)}-${cleaned.slice(8)}`;
-                  setCode(formatted);
-                } else {
-                  const digits = value.replace(/[^0-9]/g, "").slice(0, 6);
-                  setCode(digits);
-                  if (!loading && digits.length === 6) {
-                    formRef.current?.requestSubmit();
-                  }
+    <AuthFrame title="Two-Factor Verification">
+      <Form ref={formRef} onSubmit={handleSubmit}>
+        <SegmentedControl
+          label="Verification method"
+          value={useBackup ? "backup" : "code"}
+          onValueChange={(method) => {
+            setCode("");
+            setUseBackup(method === "backup");
+          }}
+          options={[
+            { value: "code", label: "Authenticator code" },
+            { value: "backup", label: "Backup code" },
+          ]}
+        />
+        <Field
+          label={useBackup ? "Enter backup code" : "Enter the code from your authentication app"}
+          error={error}
+          required
+        >
+          <CodeInput
+            ref={inputRef}
+            value={code}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (useBackup) {
+                const cleaned = value
+                  .replace(/[^0-9A-Za-z]/g, "")
+                  .toUpperCase()
+                  .slice(0, 12);
+                const formatted =
+                  cleaned.length <= 4
+                    ? cleaned
+                    : cleaned.length <= 8
+                      ? `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`
+                      : `${cleaned.slice(0, 4)}-${cleaned.slice(4, 8)}-${cleaned.slice(8)}`;
+                setCode(formatted);
+              } else {
+                const digits = value.replace(/[^0-9]/g, "").slice(0, 6);
+                setCode(digits);
+                if (!loading && digits.length === 6) {
+                  formRef.current?.requestSubmit();
                 }
-              }}
-              placeholder={useBackup ? "1234-5678-9ABC" : "123456"}
-              maxLength={useBackup ? 14 : 6}
-              inputMode={useBackup ? "text" : "numeric"}
-              data-mode={useBackup ? "backup" : "code"}
-            />
-          </div>
-          {error && <div className={btnStyles.errorMessage}>{error}</div>}
-          <Button
-            type="submit"
-            variant="primary"
-            fullWidth
-            disabled={
-              loading ||
-              (!useBackup && code.length < 6) ||
-              (useBackup && code.replace(/-/g, "").length < 12)
-            }
-          >
-            Verify
-          </Button>
-        </form>
-      </div>
-    </AuthViewFrame>
+              }
+            }}
+            placeholder={useBackup ? "1234-5678-9ABC" : "123456"}
+            length={useBackup ? 14 : 6}
+            inputMode={useBackup ? "text" : "numeric"}
+          />
+        </Field>
+        <Button
+          type="submit"
+          fullWidth
+          loading={loading}
+          disabled={
+            (!useBackup && code.length < 6) || (useBackup && code.replace(/-/g, "").length < 12)
+          }
+        >
+          Verify
+        </Button>
+      </Form>
+    </AuthFrame>
   );
 }

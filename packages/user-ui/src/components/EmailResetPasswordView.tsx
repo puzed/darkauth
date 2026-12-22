@@ -1,17 +1,15 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { Alert, Button, Field, Form, LoadingState, PasswordInput } from "@DarkAuth/ui";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useBranding } from "../hooks/useBranding";
 import apiService from "../services/api";
 import { sha256Base64Url } from "../services/crypto";
 import opaqueService, { type OpaqueRegistrationState } from "../services/opaque";
-import AuthViewFrame from "./AuthViewFrame";
-import viewStyles from "./LoginView.module.css";
-import styles from "./Register.module.css";
+import AuthFrame from "./AuthFrame";
 
 const minimumPasswordLength = 12;
 
 export default function EmailResetPasswordView() {
-  const uid = useId();
   const branding = useBranding();
   const [searchParams] = useSearchParams();
   const token = useMemo(() => searchParams.get("token") || "", [searchParams]);
@@ -95,112 +93,87 @@ export default function EmailResetPasswordView() {
     }
   };
 
+  const backToSignIn = (
+    <Button variant="link" asChild>
+      <Link to="/login">Back to sign in</Link>
+    </Button>
+  );
+
+  if (tokenState === "checking") {
+    return (
+      <AuthFrame title="Reset your password">
+        <LoadingState label="Checking reset link" />
+      </AuthFrame>
+    );
+  }
+
+  if (tokenState === "invalid") {
+    return (
+      <AuthFrame title="Reset your password" footer={backToSignIn}>
+        <Alert tone="danger">This reset link is invalid or expired.</Alert>
+        <Button fullWidth asChild>
+          <Link to="/forgot-password">Request a new reset link</Link>
+        </Button>
+      </AuthFrame>
+    );
+  }
+
+  if (success) {
+    return (
+      <AuthFrame title="Password updated">
+        <Alert tone="success">
+          Your password has been reset. Sign in with your new password to continue.
+        </Alert>
+        <Button fullWidth asChild>
+          <Link to="/login">Back to sign in</Link>
+        </Button>
+      </AuthFrame>
+    );
+  }
+
   return (
-    <AuthViewFrame>
-      <div className={styles.authContainer}>
-        <h2 className={styles.formTitle}>Reset your password</h2>
-        {tokenState === "checking" ? (
-          <div className={viewStyles.infoAlert}>
-            <span className={viewStyles.infoText}>Checking reset link...</span>
-          </div>
-        ) : tokenState === "invalid" ? (
-          <>
-            <div className={styles.errorMessage}>This reset link is invalid or expired.</div>
-            <div className={styles.stageActions}>
-              <Link className={styles.linkButton} to="/forgot-password">
-                Request a new reset link
-              </Link>
-            </div>
-          </>
-        ) : success ? (
-          <>
-            <output className={viewStyles.successAlert} aria-live="polite">
-              <span className={viewStyles.successTitle}>Password updated</span>
-              <span className={viewStyles.successText}>
-                Your password has been reset. Sign in with your new password to continue.
-              </span>
-            </output>
-            <div className={styles.stageActions}>
-              <Link className={styles.linkButton} to="/login">
-                Back to sign in
-              </Link>
-            </div>
-          </>
-        ) : (
-          <form className={styles.form} onSubmit={submit} noValidate>
-            {maskedEmail ? (
-              <div className={viewStyles.infoAlert}>
-                <span className={viewStyles.infoText}>Resetting password for {maskedEmail}</span>
-              </div>
-            ) : null}
-            <div className={styles.formGroup}>
-              <label className={styles.formLabel} htmlFor={`${uid}-password`}>
-                {branding.getText("password", "Password")}
-              </label>
-              <input
-                type="password"
-                id={`${uid}-password`}
-                value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                  setError(null);
-                }}
-                placeholder={branding.getText(
-                  "createPasswordPlaceholder",
-                  "Create a strong password"
-                )}
-                className={`${styles.formInput} ${error ? styles.error : ""}`}
-                disabled={loading}
-                autoComplete="new-password"
-                required
-              />
-              <div className={styles.helpText}>Must be at least 12 characters</div>
-            </div>
-            <div className={styles.formGroup}>
-              <label className={styles.formLabel} htmlFor={`${uid}-confirmPassword`}>
-                {branding.getText("confirmPassword", "Confirm Password")}
-              </label>
-              <input
-                type="password"
-                id={`${uid}-confirmPassword`}
-                value={confirmPassword}
-                onChange={(event) => {
-                  setConfirmPassword(event.target.value);
-                  setError(null);
-                }}
-                placeholder={branding.getText(
-                  "confirmPasswordPlaceholder",
-                  "Confirm your password"
-                )}
-                className={`${styles.formInput} ${error ? styles.error : ""}`}
-                disabled={loading}
-                autoComplete="new-password"
-                required
-              />
-              {error ? <div className={styles.errorText}>{error}</div> : null}
-            </div>
-            <button type="submit" className={styles.primaryButton} disabled={loading}>
-              {loading ? (
-                <>
-                  <span className={styles.loadingSpinner} />
-                  Updating...
-                </>
-              ) : (
-                "Update Password"
-              )}
-            </button>
-          </form>
-        )}
-        {!success ? (
-          <div className={styles.formFooter}>
-            <p>
-              <Link className={styles.linkButton} to="/login">
-                Back to sign in
-              </Link>
-            </p>
-          </div>
-        ) : null}
-      </div>
-    </AuthViewFrame>
+    <AuthFrame
+      title="Reset your password"
+      description={maskedEmail ? `Resetting password for ${maskedEmail}` : undefined}
+      footer={backToSignIn}
+    >
+      <Form onSubmit={submit}>
+        <Field
+          label={branding.getText("password", "Password")}
+          hint="Must be at least 12 characters"
+          required
+        >
+          <PasswordInput
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              setError(null);
+            }}
+            placeholder={branding.getText("createPasswordPlaceholder", "Create a strong password")}
+            disabled={loading}
+            autoComplete="new-password"
+          />
+        </Field>
+        <Field
+          label={branding.getText("confirmPassword", "Confirm Password")}
+          error={error}
+          required
+        >
+          <PasswordInput
+            value={confirmPassword}
+            onChange={(event) => {
+              setConfirmPassword(event.target.value);
+              setError(null);
+            }}
+            placeholder={branding.getText("confirmPasswordPlaceholder", "Confirm your password")}
+            disabled={loading}
+            autoComplete="new-password"
+          />
+        </Field>
+        <Button type="submit" fullWidth loading={loading}>
+          {loading ? "Updating..." : "Update Password"}
+        </Button>
+      </Form>
+    </AuthFrame>
   );
 }

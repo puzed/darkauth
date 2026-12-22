@@ -1,4 +1,4 @@
-import type { FormEventHandler, ReactNode } from "react";
+import type { FormEventHandler, ReactNode, Ref } from "react";
 import { cx } from "../cx";
 import styles from "./Page.module.css";
 
@@ -61,16 +61,18 @@ export function Section({
 }
 
 export function Form({
+  ref,
   onSubmit,
   children,
   className,
 }: {
+  ref?: Ref<HTMLFormElement>;
   onSubmit: FormEventHandler<HTMLFormElement>;
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <form noValidate onSubmit={onSubmit} className={cx(styles.form, className)}>
+    <form ref={ref} noValidate onSubmit={onSubmit} className={cx(styles.form, className)}>
       {children}
     </form>
   );

@@ -1,21 +1,15 @@
+import { Alert, Button, LoadingState } from "@DarkAuth/ui";
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { useBranding } from "../hooks/useBranding";
+import { useNavigate } from "react-router";
 import apiService from "../services/api";
-import Button from "./Button";
-import styles from "./LoginView.module.css";
-import ThemeToggle from "./ThemeToggle";
+import AuthFrame from "./AuthFrame";
 
 export default function VerifyEmailView() {
-  const branding = useBranding();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("Verifying your email...");
   const [success, setSuccess] = useState(false);
   const [nextPath, setNextPath] = useState("/login");
-
-  const logoUrl = branding.getLogoUrl();
-  const isDefaultLogo = branding.isDefaultLogoUrl(logoUrl);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -49,50 +43,24 @@ export default function VerifyEmailView() {
       });
   }, []);
 
+  if (loading) {
+    return (
+      <AuthFrame title="Verifying your email">
+        <LoadingState label={message} />
+      </AuthFrame>
+    );
+  }
+
   return (
-    <div className={styles.app}>
-      <div className={styles.container}>
-        <div className={styles.authHeader}>
-          <div className={styles.headerTop}>
-            <Link to="/" className={styles.brand}>
-              <span className={styles.brandIcon}>
-                <img
-                  src={logoUrl}
-                  alt={branding.getTitle()}
-                  className={isDefaultLogo ? styles.defaultLogo : ""}
-                />
-              </span>
-              <h1 className={styles.brandTitle}>{branding.getTitle()}</h1>
-            </Link>
-            <ThemeToggle />
-          </div>
-          <p className={styles.tagline}>{branding.getTagline()}</p>
-        </div>
-
-        <div style={{ padding: "0 2rem 2rem" }}>
-          <output className={success ? styles.successAlert : styles.infoAlert} aria-live="polite">
-            <span className={success ? styles.successTitle : styles.infoTitle}>
-              {success ? "Email verified" : "Verification notice"}
-            </span>
-            <span className={success ? styles.successText : styles.infoText}>{message}</span>
-          </output>
-
-          {!loading ? (
-            <Button
-              type="button"
-              variant={success ? "primary" : "secondary"}
-              fullWidth
-              onClick={() => navigate(nextPath)}
-            >
-              {success ? "Continue" : "Back to sign in"}
-            </Button>
-          ) : (
-            <div style={{ display: "flex", justifyContent: "center", padding: "1rem" }}>
-              <div className="loading-spinner" />
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+    <AuthFrame title={success ? "Email verified" : "We could not verify your email"}>
+      <Alert tone={success ? "success" : "danger"}>{message}</Alert>
+      <Button
+        variant={success ? "primary" : "secondary"}
+        fullWidth
+        onClick={() => navigate(nextPath)}
+      >
+        {success ? "Continue" : "Back to sign in"}
+      </Button>
+    </AuthFrame>
   );
 }

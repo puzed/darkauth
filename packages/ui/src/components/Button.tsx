@@ -4,7 +4,7 @@ import { cx } from "../cx";
 import styles from "./Button.module.css";
 import { Spinner } from "./Feedback";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "authorize";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "authorize" | "link";
 
 export type ButtonProps = ComponentProps<"button"> & {
   variant?: ButtonVariant;
@@ -33,7 +33,7 @@ export function Button({
     `da-button-${variant}`,
     styles.button,
     styles[variant],
-    styles[size],
+    variant !== "link" && styles[size],
     fullWidth && styles.fullWidth,
     className
   );

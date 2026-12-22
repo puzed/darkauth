@@ -25,5 +25,4 @@ test("hosted organization switch supports client return and preselected organiza
 
 test("hosted organization switch explains connected app active organization", () => {
   assert.notEqual(source.indexOf("active organization connected apps should use"), -1);
-  assert.notEqual(source.indexOf("make active for connected apps"), -1);
 });

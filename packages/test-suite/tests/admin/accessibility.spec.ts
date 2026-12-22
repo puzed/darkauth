@@ -3,6 +3,7 @@ import { FIXED_TEST_ADMIN } from '../../fixtures/testData.js'
 import {
   auditModes,
   expectAccessible,
+  expectAccessibleInAllModes,
   type AuditedRoute,
 } from '../../setup/helpers/accessibility.js'
 import { establishAdminSession } from '../../setup/helpers/auth.js'
@@ -54,13 +55,45 @@ const adminRoutes: AuditedRoute[] = [
   { path: '/settings/admin-users', ready: 'Manage administrator accounts and their permissions' },
   { path: '/settings/admin-users/new', ready: 'Admin User Details' },
   { path: '/settings/email-templates', ready: 'Available Variables' },
-  {
-    path: '/otp?manage=1',
-    ready: 'Two-factor authentication is enabled',
-    knownViolations: ['color-contrast'],
-  },
+  { path: '/otp?manage=1', ready: 'Two-factor authentication is enabled' },
   { path: '/reset-password', ready: 'Update your password' },
 ]
+
+test.describe('Admin install and sign-in accessibility', () => {
+  let servers: TestServers
+
+  test.beforeAll(async () => {
+    servers = await createTestServers({ testName: 'admin-entry-accessibility' })
+  })
+
+  test.afterAll(async () => {
+    if (servers) await destroyTestServers(servers)
+  })
+
+  test('install and sign-in pages in every mode', async ({ page }) => {
+    test.setTimeout(90_000)
+    await page.goto(`${servers.adminUrl}/install?token=test-install-token`)
+    await expectAccessibleInAllModes(page, { path: '/install', ready: 'Admin user' })
+    await page.goto(`${servers.adminUrl}/install?token=wrong`)
+    await expectAccessibleInAllModes(page, { path: '/install-invalid', ready: 'Install link invalid' })
+    await installDarkAuth({
+      adminUrl: servers.adminUrl,
+      adminEmail: FIXED_TEST_ADMIN.email,
+      adminName: FIXED_TEST_ADMIN.name,
+      adminPassword: FIXED_TEST_ADMIN.password,
+      installToken: 'test-install-token',
+    })
+    await page.goto(`${servers.adminUrl}/`)
+    await expectAccessibleInAllModes(page, { path: '/sign-in', ready: 'Admin panel' })
+    await page.fill('input[name="email"]', FIXED_TEST_ADMIN.email)
+    await page.fill('input[name="password"]', FIXED_TEST_ADMIN.password)
+    await page.click('button[type="submit"]')
+    await page.waitForURL(/\/otp/)
+    await expectAccessibleInAllModes(page, { path: '/otp', ready: 'Enter the 6-digit code' })
+    await page.goto(`${servers.adminUrl}/error`)
+    await expectAccessibleInAllModes(page, { path: '/error', ready: 'Something went wrong' })
+  })
+})
 
 test.describe('Admin accessibility', () => {
   test.describe.configure({ mode: 'default' })

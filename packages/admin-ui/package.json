@@ -37,7 +37,6 @@
     "cmdk": "^1.1.1",
     "lucide-react": "^1.47.0",
     "opaque-ts": "workspace:*",
-    "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-router": "^8.4.0",

@@ -14,11 +14,7 @@ const publicRoutes: AuditedRoute[] = [
   { path: '/login', ready: 'Welcome back' },
   { path: '/signup', ready: 'Create your account' },
   { path: '/forgot-password', ready: 'Forgot your password?' },
-  {
-    path: '/reset-password?token=invalid',
-    ready: /invalid or expired/,
-    knownViolations: ['color-contrast'],
-  },
+  { path: '/reset-password?token=invalid', ready: /invalid or expired/ },
   { path: '/verify-email?token=invalid', ready: /invalid or expired/ },
   { path: '/logout', ready: 'Sign out?' },
 ]
@@ -36,7 +32,7 @@ const accountRoutes: AuditedRoute[] = [
     ready: 'Account details',
     knownViolations: ['color-contrast'],
   },
-  { path: '/otp/setup', ready: 'Enter the 6-digit code to verify:' },
+  { path: '/otp/setup', ready: 'Enter the 6-digit code to verify' },
 ]
 
 test.describe('User accessibility', () => {

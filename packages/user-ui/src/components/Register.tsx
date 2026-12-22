@@ -1,13 +1,12 @@
-import { useId, useState } from "react";
+import { Alert, Button, Field, Form, Input, PasswordInput } from "@DarkAuth/ui";
+import { useState } from "react";
 import { useBranding } from "../hooks/useBranding";
 import apiService from "../services/api";
 import cryptoService, { toBase64Url } from "../services/crypto";
 import { logger } from "../services/logger";
 import opaqueService, { type OpaqueRegistrationState } from "../services/opaque";
 import { saveUnlockedArk } from "../services/unlockedArk";
-import Button from "./Button";
-import viewStyles from "./LoginView.module.css";
-import styles from "./Register.module.css";
+import AuthFrame from "./AuthFrame";
 
 interface RegisterProps {
   onRegister: (sessionData: {
@@ -38,7 +37,6 @@ interface FormErrors {
 }
 
 export default function Register({ onRegister, onSwitchToLogin }: RegisterProps) {
-  const uid = useId();
   const branding = useBranding();
   const [formData, setFormData] = useState<FormData>({
     name: "",
@@ -269,154 +267,95 @@ export default function Register({ onRegister, onSwitchToLogin }: RegisterProps)
 
   const passwordStrength = getPasswordStrength(formData.password);
 
+  if (verificationSent) {
+    return (
+      <AuthFrame title="Check your email">
+        <Alert tone="success" title="Verification email sent">
+          We sent a verification link to {verificationSent}. Verify your email, then continue to
+          sign in.
+        </Alert>
+        <Button fullWidth onClick={onSwitchToLogin}>
+          Continue to sign in
+        </Button>
+      </AuthFrame>
+    );
+  }
+
   return (
-    <div className={styles.authContainer}>
-      <h2 className={styles.formTitle}>
-        {branding.getText("createAccount", "Create your account")}
-      </h2>
-      {verificationSent ? (
+    <AuthFrame
+      title={branding.getText("createAccount", "Create your account")}
+      footer={
         <>
-          <output className={viewStyles.successAlert} aria-live="polite">
-            <span className={viewStyles.successTitle}>Verification email sent</span>
-            <span className={viewStyles.successText}>
-              We sent a verification link to {verificationSent}. Verify your email, then continue to
-              sign in.
-            </span>
-          </output>
-          <div className={styles.stageActions}>
-            <Button type="button" variant="primary" fullWidth onClick={onSwitchToLogin}>
-              Continue to sign in
-            </Button>
-          </div>
+          {branding.getText("hasAccount", "Already have an account?")}{" "}
+          <Button variant="link" onClick={onSwitchToLogin} disabled={loading}>
+            {branding.getText("signin", "Continue")}
+          </Button>
         </>
-      ) : (
-        <form className={styles.form} onSubmit={handleSubmit} noValidate>
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel} htmlFor={`${uid}-name`}>
-              {branding.getText("name", "Name")}
-            </label>
-            <input
-              type="text"
-              id={`${uid}-name`}
-              name="name"
-              value={formData.name}
-              onChange={handleInputChange}
-              placeholder={branding.getText("namePlaceholder", "Enter your full name")}
-              className={`${styles.formInput} ${errors.name ? styles.error : ""}`}
-              disabled={loading}
-              autoComplete="name"
-              required
-            />
-            {errors.name && <div className={styles.errorText}>{errors.name}</div>}
-          </div>
-
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel} htmlFor={`${uid}-email`}>
-              {branding.getText("email", "Email")}
-            </label>
-            <input
-              type="email"
-              id={`${uid}-email`}
-              name="email"
-              value={formData.email}
-              onChange={handleInputChange}
-              placeholder={branding.getText("emailPlaceholder", "Enter your email")}
-              className={`${styles.formInput} ${errors.email ? styles.error : ""}`}
-              disabled={loading}
-              autoComplete="email"
-              required
-            />
-            {errors.email && <div className={styles.errorText}>{errors.email}</div>}
-          </div>
-
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel} htmlFor={`${uid}-password`}>
-              {branding.getText("password", "Password")}
-            </label>
-            <input
-              type="password"
-              id={`${uid}-password`}
-              name="password"
-              value={formData.password}
-              onChange={handleInputChange}
-              placeholder={branding.getText(
-                "createPasswordPlaceholder",
-                "Create a strong password"
-              )}
-              className={`${styles.formInput} ${errors.password ? styles.error : ""}`}
-              disabled={loading}
-              autoComplete="new-password"
-              required
-            />
-            {formData.password && (
-              <div className={styles.passwordStrength}>
-                <div className={styles.strengthBar}>
-                  <div className={`${styles.strengthFill} ${styles[passwordStrength.level]}`} />
-                </div>
-                <span className={`${styles.strengthText} ${styles[passwordStrength.level]}`}>
-                  {passwordStrength.text}
-                </span>
-              </div>
-            )}
-            {errors.password && <div className={styles.errorText}>{errors.password}</div>}
-            {!errors.password && formData.password && (
-              <div className={styles.helpText}>
-                {branding.getText("passwordRequirement", "Must be at least 12 characters")}
-              </div>
-            )}
-          </div>
-
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel} htmlFor={`${uid}-confirmPassword`}>
-              {branding.getText("confirmPassword", "Confirm Password")}
-            </label>
-            <input
-              type="password"
-              id={`${uid}-confirmPassword`}
-              name="confirmPassword"
-              value={formData.confirmPassword}
-              onChange={handleInputChange}
-              placeholder={branding.getText("confirmPasswordPlaceholder", "Confirm your password")}
-              className={`${styles.formInput} ${errors.confirmPassword ? styles.error : ""}`}
-              disabled={loading}
-              autoComplete="new-password"
-              required
-            />
-            {errors.confirmPassword && (
-              <div className={styles.errorText}>{errors.confirmPassword}</div>
-            )}
-          </div>
-
-          {errors.general && <div className={styles.errorMessage}>{errors.general}</div>}
-
-          <button type="submit" className={styles.primaryButton} disabled={loading}>
-            {loading ? (
-              <>
-                <span className={styles.loadingSpinner} />
-                {branding.getText("signingUp", "Creating account...")}
-              </>
-            ) : (
-              branding.getText("signup", "Continue")
-            )}
-          </button>
-        </form>
-      )}
-
-      {!verificationSent ? (
-        <div className={styles.formFooter}>
-          <p>
-            {branding.getText("hasAccount", "Already have an account?")}{" "}
-            <button
-              type="button"
-              className={styles.linkButton}
-              onClick={onSwitchToLogin}
-              disabled={loading}
-            >
-              {branding.getText("signin", "Continue")}
-            </button>
-          </p>
-        </div>
-      ) : null}
-    </div>
+      }
+    >
+      <Form onSubmit={handleSubmit}>
+        {errors.general && <Alert tone="danger">{errors.general}</Alert>}
+        <Field label={branding.getText("name", "Name")} error={errors.name} required>
+          <Input
+            name="name"
+            value={formData.name}
+            onChange={handleInputChange}
+            placeholder={branding.getText("namePlaceholder", "Enter your full name")}
+            disabled={loading}
+            autoComplete="name"
+          />
+        </Field>
+        <Field label={branding.getText("email", "Email")} error={errors.email} required>
+          <Input
+            type="email"
+            name="email"
+            value={formData.email}
+            onChange={handleInputChange}
+            placeholder={branding.getText("emailPlaceholder", "Enter your email")}
+            disabled={loading}
+            autoComplete="email"
+          />
+        </Field>
+        <Field
+          label={branding.getText("password", "Password")}
+          hint={
+            <>
+              {branding.getText("passwordRequirement", "Must be at least 12 characters")}
+              {formData.password && ` · Strength: ${passwordStrength.text}`}
+            </>
+          }
+          error={errors.password}
+          required
+        >
+          <PasswordInput
+            name="password"
+            value={formData.password}
+            onChange={handleInputChange}
+            placeholder={branding.getText("createPasswordPlaceholder", "Create a strong password")}
+            disabled={loading}
+            autoComplete="new-password"
+          />
+        </Field>
+        <Field
+          label={branding.getText("confirmPassword", "Confirm Password")}
+          error={errors.confirmPassword}
+          required
+        >
+          <PasswordInput
+            name="confirmPassword"
+            value={formData.confirmPassword}
+            onChange={handleInputChange}
+            placeholder={branding.getText("confirmPasswordPlaceholder", "Confirm your password")}
+            disabled={loading}
+            autoComplete="new-password"
+          />
+        </Field>
+        <Button type="submit" fullWidth loading={loading}>
+          {loading
+            ? branding.getText("signingUp", "Creating account...")
+            : branding.getText("signup", "Continue")}
+        </Button>
+      </Form>
+    </AuthFrame>
   );
 }

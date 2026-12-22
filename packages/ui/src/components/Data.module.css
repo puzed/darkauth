@@ -121,6 +121,62 @@
   overflow-wrap: anywhere;
 }
 
+.items {
+  display: grid;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.items > li {
+  display: flex;
+  align-items: center;
+  gap: var(--da-space-3);
+  padding: var(--da-space-3) 0;
+  border-bottom: 1px solid var(--da-color-border);
+}
+
+.items > li:last-child {
+  border-bottom: 0;
+}
+
+.itemIcon {
+  display: grid;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  border-radius: var(--da-radius-md);
+  background: var(--da-color-icon-bg);
+  color: var(--da-color-icon-text);
+}
+
+.itemIcon svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.itemText {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.itemTitle {
+  font-size: var(--da-font-sm);
+  font-weight: var(--da-font-weight-medium);
+}
+
+.itemDescription {
+  color: var(--da-color-text-muted);
+  font-size: var(--da-font-sm);
+}
+
+.itemAction {
+  flex: none;
+}
+
 .copyable {
   display: inline-flex;
   align-items: center;

@@ -9,4 +9,6 @@ export * from "./components/Page";
 export * from "./components/Select";
 export * from "./components/Shell";
 export * from "./components/Tabs";
+export * from "./components/TwoFactor";
+export { cx } from "./cx";
 export * from "./theme";

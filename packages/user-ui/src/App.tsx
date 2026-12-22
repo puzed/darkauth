@@ -1,3 +1,4 @@
+import { LoadingScreen } from "@DarkAuth/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Navigate,
@@ -8,7 +9,6 @@ import {
   useNavigate,
 } from "react-router";
 import Authorize from "./components/Authorize";
-import AuthorizePageFrame from "./components/AuthorizePageFrame";
 import ChangePasswordView from "./components/ChangePasswordView";
 import Dashboard from "./components/Dashboard";
 import EmailResetPasswordView from "./components/EmailResetPasswordView";
@@ -28,7 +28,6 @@ import apiService, { type UserOrganization } from "./services/api";
 import { clearAllDrk } from "./services/drkStorage";
 import { clearAllUnlockedArks } from "./services/unlockedArk";
 import "./App.css";
-import ThemeToggle from "./components/ThemeToggle";
 import { useBranding } from "./hooks/useBranding";
 import { logger } from "./services/logger";
 
@@ -73,7 +72,7 @@ function decodeBase64Url(value: string): string {
 }
 
 function AppContent() {
-  const branding = useBranding();
+  useBranding();
   const navigate = useNavigate();
   const location = useLocation();
   const [sessionData, setSessionData] = useState<SessionData | null>(null);
@@ -490,14 +489,7 @@ function AppContent() {
           path="/"
           element={
             loading ? (
-              <div className="app da-app">
-                <div className="container da-container">
-                  <div className="loading-container">
-                    <div className="loading-spinner" />
-                    <p>Loading...</p>
-                  </div>
-                </div>
-              </div>
+              <LoadingScreen />
             ) : sessionData ? (
               hasPendingRequest || authRequest ? (
                 <Navigate to={appendSearch("/authorize")} replace />
@@ -550,14 +542,7 @@ function AppContent() {
           path="/otp/setup"
           element={
             loading ? (
-              <div className="app da-app">
-                <div className="container da-container">
-                  <div className="loading-container">
-                    <div className="loading-spinner" />
-                    <p>Loading...</p>
-                  </div>
-                </div>
-              </div>
+              <LoadingScreen />
             ) : !sessionData ? (
               <Navigate to="/login" replace />
             ) : (
@@ -572,21 +557,11 @@ function AppContent() {
           path="/authorize"
           element={
             loading ? (
-              <div className="app da-app">
-                <div className="container da-container">
-                  <div className="loading-container">
-                    <div className="loading-spinner" />
-                    <p>Loading...</p>
-                  </div>
-                </div>
-              </div>
+              <LoadingScreen />
             ) : !sessionData ? (
               <Navigate to={appendSearch("/login")} replace />
             ) : !authRequest && hasPendingRequest ? (
-              <div className="loading-container">
-                <div className="loading-spinner" />
-                <p>Loading...</p>
-              </div>
+              <LoadingScreen />
             ) : !authRequest ? (
               <Navigate to="/apps" replace />
             ) : sessionData.passwordResetRequired ? (
@@ -595,9 +570,7 @@ function AppContent() {
               <Navigate to={appendSearch("/login")} replace />
             ) : (
               <OtpGate>
-                <AuthorizePageFrame>
-                  <Authorize authRequest={authRequest} sessionData={sessionData} />
-                </AuthorizePageFrame>
+                <Authorize authRequest={authRequest} sessionData={sessionData} />
               </OtpGate>
             )
           }
@@ -606,38 +579,16 @@ function AppContent() {
           path="/switch-org"
           element={
             loading ? (
-              <div className="app da-app">
-                <div className="container da-container">
-                  <div className="loading-container">
-                    <div className="loading-spinner" />
-                    <p>Loading...</p>
-                  </div>
-                </div>
-              </div>
+              <LoadingScreen />
             ) : !sessionData ? (
               <Navigate to={`/login${location.search}`} replace />
             ) : sessionData.passwordResetRequired ? (
               <Navigate to="/security/password" replace />
             ) : (
-              <div className="app da-app">
-                <div className="container da-container">
-                  <div className="header da-header authorize-page-header">
-                    <div className="brand da-brand">
-                      <span className="brand-icon da-brand-icon">
-                        <img src={branding.getLogoUrl()} alt={branding.getTitle()} />
-                      </span>
-                      <h1 className="da-brand-title">{branding.getTitle()}</h1>
-                    </div>
-                    <div className="user-info da-user-info authorize-page-actions">
-                      <ThemeToggle />
-                    </div>
-                  </div>
-                  <SwitchOrg
-                    sessionData={sessionData}
-                    onOrganizationChanged={updateSessionOrganization}
-                  />
-                </div>
-              </div>
+              <SwitchOrg
+                sessionData={sessionData}
+                onOrganizationChanged={updateSessionOrganization}
+              />
             )
           }
         />
@@ -645,14 +596,7 @@ function AppContent() {
           path="/apps"
           element={
             loading ? (
-              <div className="app da-app">
-                <div className="container da-container">
-                  <div className="loading-container">
-                    <div className="loading-spinner" />
-                    <p>Loading...</p>
-                  </div>
-                </div>
-              </div>
+              <LoadingScreen />
             ) : !sessionData ? (
               <Navigate to="/login" replace />
             ) : sessionData.passwordResetRequired ? (
@@ -671,14 +615,7 @@ function AppContent() {
           path="/security"
           element={
             loading ? (
-              <div className="app da-app">
-                <div className="container da-container">
-                  <div className="loading-container">
-                    <div className="loading-spinner" />
-                    <p>Loading...</p>
-                  </div>
-                </div>
-              </div>
+              <LoadingScreen />
             ) : !sessionData ? (
               <Navigate to="/login" replace />
             ) : (
@@ -693,14 +630,7 @@ function AppContent() {
           path="/profile"
           element={
             loading ? (
-              <div className="app da-app">
-                <div className="container da-container">
-                  <div className="loading-container">
-                    <div className="loading-spinner" />
-                    <p>Loading...</p>
-                  </div>
-                </div>
-              </div>
+              <LoadingScreen />
             ) : !sessionData ? (
               <Navigate to="/login" replace />
             ) : (
@@ -718,14 +648,7 @@ function AppContent() {
           path="/organizations/:organizationId"
           element={
             loading ? (
-              <div className="app da-app">
-                <div className="container da-container">
-                  <div className="loading-container">
-                    <div className="loading-spinner" />
-                    <p>Loading...</p>
-                  </div>
-                </div>
-              </div>
+              <LoadingScreen />
             ) : !sessionData ? (
               <Navigate to="/login" replace />
             ) : (
@@ -743,14 +666,7 @@ function AppContent() {
           path="/security/password"
           element={
             loading ? (
-              <div className="app da-app">
-                <div className="container da-container">
-                  <div className="loading-container">
-                    <div className="loading-spinner" />
-                    <p>Loading...</p>
-                  </div>
-                </div>
-              </div>
+              <LoadingScreen />
             ) : !sessionData ? (
               <Navigate to="/login" replace />
             ) : (
@@ -795,13 +711,7 @@ function OtpGate({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, []);
-  if (!ready)
-    return (
-      <div className="loading-container">
-        <div className="loading-spinner" />
-        <p>Loading...</p>
-      </div>
-    );
+  if (!ready) return <LoadingScreen />;
   if (redirect) return <Navigate to={redirect} replace />;
   return <>{children}</>;
 }

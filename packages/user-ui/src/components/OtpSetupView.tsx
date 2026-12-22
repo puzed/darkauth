@@ -1,11 +1,11 @@
-import { Link, useLocation, useNavigate } from "react-router";
-import { useBranding } from "../hooks/useBranding";
-import styles from "./ChangePasswordView.module.css";
-import btnStyles from "./Login.module.css";
-import authStyles from "./LoginView.module.css";
+import { Page, PageHeader, Section } from "@DarkAuth/ui";
+import { useLocation, useNavigate } from "react-router";
+import AuthFrame from "./AuthFrame";
 import OtpFlow from "./OtpFlow";
-import ThemeToggle from "./ThemeToggle";
 import UserLayout from "./UserLayout";
+
+const title = "Set up Two-Factor Authentication";
+const description = "Scan the QR code with your authenticator app, then enter the code it shows.";
 
 export default function OtpSetupView({
   sessionData,
@@ -14,45 +14,15 @@ export default function OtpSetupView({
   sessionData: { sub: string; name?: string; email?: string; organizationSlug?: string };
   onLogout: () => void;
 }) {
-  const branding = useBranding();
-  const logoUrl = branding.getLogoUrl();
-  const isDefaultLogo = branding.isDefaultLogoUrl(logoUrl);
   const navigate = useNavigate();
   const location = useLocation();
   const forced = new URLSearchParams(location.search).get("forced") === "1";
 
   if (forced) {
     return (
-      <div className={authStyles.app}>
-        <div className={authStyles.container}>
-          <div className={authStyles.authHeader}>
-            <div className={authStyles.headerTop}>
-              <Link to="/" className={authStyles.brand}>
-                <span className={authStyles.brandIcon}>
-                  <img
-                    src={logoUrl}
-                    alt={branding.getTitle()}
-                    className={isDefaultLogo ? authStyles.defaultLogo : ""}
-                  />
-                </span>
-                <h1 className={authStyles.brandTitle}>{branding.getTitle()}</h1>
-              </Link>
-              <ThemeToggle />
-            </div>
-            <p className={authStyles.tagline}>{branding.getTagline()}</p>
-          </div>
-
-          <div className={btnStyles.authContainer}>
-            <h2 className={btnStyles.formTitle}>Set up Two-Factor Authentication</h2>
-            <p className={btnStyles.formDescription}>
-              Scan the QR, then enter the 6-digit code to verify
-            </p>
-            <div className={btnStyles.form}>
-              <OtpFlow fullWidth />
-            </div>
-          </div>
-        </div>
-      </div>
+      <AuthFrame title={title} description={description}>
+        <OtpFlow />
+      </AuthFrame>
     );
   }
 
@@ -64,15 +34,12 @@ export default function OtpSetupView({
       onManageSecurity={() => navigate("/security")}
       onLogout={onLogout}
     >
-      <div className={styles.content}>
-        <div className={styles.formHeader}>
-          <h2>Set up Two-Factor Authentication</h2>
-          <p className={styles.subtitle}>Scan the QR, then enter the 6-digit code to verify</p>
-        </div>
-        <div className={styles.formWrapper}>
+      <Page>
+        <PageHeader title={title} description={description} />
+        <Section>
           <OtpFlow />
-        </div>
-      </div>
+        </Section>
+      </Page>
     </UserLayout>
   );
 }

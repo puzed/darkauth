@@ -1,5 +1,4 @@
 export { default as Authorize } from "./components/Authorize";
-export { default as AuthorizePageFrame } from "./components/AuthorizePageFrame";
 export { default as Dashboard } from "./components/Dashboard";
 export { default as Login } from "./components/Login";
 export { default as LoginView } from "./components/LoginView";

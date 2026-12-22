@@ -1,14 +1,15 @@
-import PageHeader from "@/components/layout/page-header";
+import { Button } from "@DarkAuth/ui";
+import AuthFrame from "@/components/AuthFrame";
 
-const ErrorPage = () => {
+export default function ErrorPage() {
   return (
-    <div>
-      <PageHeader title="Error" subtitle="Something went wrong" />
-      <div style={{ padding: 24 }}>
-        <a href="/">Return to Home</a>
-      </div>
-    </div>
+    <AuthFrame
+      title="Something went wrong"
+      description="The server could not complete that request. Try again in a moment."
+    >
+      <Button fullWidth asChild>
+        <a href="/">Return to the admin panel</a>
+      </Button>
+    </AuthFrame>
   );
-};
-
-export default ErrorPage;
+}

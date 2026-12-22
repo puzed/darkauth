@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import AuthViewFrame from "./AuthViewFrame";
 import Login from "./Login";
 
 type SessionData = {
@@ -54,12 +53,10 @@ export default function LoginView(props?: {
   }
 
   return (
-    <AuthViewFrame>
-      <Login
-        onLogin={props?.onLogin || (() => {})}
-        onSwitchToRegister={props?.onSwitchToRegister || (() => {})}
-        skipClientCheck
-      />
-    </AuthViewFrame>
+    <Login
+      onLogin={props?.onLogin || (() => {})}
+      onSwitchToRegister={props?.onSwitchToRegister || (() => {})}
+      skipClientCheck
+    />
   );
 }

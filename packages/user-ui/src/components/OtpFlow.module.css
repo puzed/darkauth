@@ -1,0 +1,6 @@
+.flow {
+  display: grid;
+  gap: var(--da-space-5);
+  width: 100%;
+  max-width: 24rem;
+}

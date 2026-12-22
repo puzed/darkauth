@@ -25,6 +25,7 @@
 
 .radio {
   border-radius: 50%;
+  appearance: none;
 }
 
 .checkbox:not([data-state="unchecked"]) {
@@ -62,6 +63,27 @@
 .cards {
   display: grid;
   gap: var(--da-space-2);
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.legend {
+  padding: 0;
+  margin-bottom: var(--da-space-2);
+  color: var(--da-color-text);
+  font-size: var(--da-font-sm);
+  font-weight: var(--da-font-weight-bold);
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .card {
@@ -81,7 +103,7 @@
   border-color: var(--da-color-border-strong);
 }
 
-.card:has([data-state="checked"]) {
+.card:has(:checked) {
   border-color: var(--da-color-selection-border);
   background: var(--da-color-selection-bg);
   color: var(--da-color-selection-text);
@@ -97,20 +119,13 @@
   overflow-wrap: anywhere;
 }
 
-.card:has([data-state="checked"]) .cardLabel,
-.card:has([data-state="checked"]) .hint {
+.card:has(:checked) .cardLabel,
+.card:has(:checked) .hint {
   color: inherit;
 }
 
-.radio[data-state="checked"] {
-  border-color: var(--da-color-selection-border);
-}
-
-.radioIndicator {
-  width: 0.625rem;
-  height: 0.625rem;
-  border-radius: 50%;
-  background: var(--da-color-selection-border);
+.radio:checked {
+  border: 5px solid var(--da-color-selection-border);
 }
 
 .segments {
