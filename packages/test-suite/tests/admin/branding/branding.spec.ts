@@ -45,7 +45,7 @@ test.describe('Admin - Branding Settings', () => {
     
     await page.click('a[href="/branding"], button:has-text("Branding")');
     await expect(page.getByRole('heading', { name: 'Branding', exact: true })).toBeVisible();
-    await expect(page.getByText('Customize logos, colors, text, and CSS')).toBeVisible();
+    await expect(page.getByText('Make the sign-in pages and user portal look like yours.')).toBeVisible();
   });
 
   test('can change brand color for light mode', async ({ page }) => {
@@ -58,7 +58,7 @@ test.describe('Admin - Branding Settings', () => {
     await page.locator('button:has-text("Save")').first().click();
     await expect(page.getByText('Branding saved').first()).toBeVisible({ timeout: 5000 });
 
-    await page.locator('button:has-text("Reload")').first().click();
+    await page.reload();
     await expect(colorInput(page, 'Brand color')).toBeVisible({ timeout: 10000 });
 
     await page.waitForTimeout(500);
@@ -77,7 +77,7 @@ test.describe('Admin - Branding Settings', () => {
     await page.locator('button:has-text("Save")').first().click();
     await expect(page.getByText('Branding saved').first()).toBeVisible({ timeout: 5000 });
 
-    await page.locator('button:has-text("Reload")').first().click();
+    await page.reload();
     await page.getByRole('tab', { name: 'Dark' }).click();
     await expect(colorInput(page, 'Brand color', 'Dark')).toBeVisible({ timeout: 10000 });
 
@@ -101,7 +101,7 @@ test.describe('Admin - Branding Settings', () => {
     await page.locator('button:has-text("Save")').first().click();
     await expect(page.getByText('Branding saved').first()).toBeVisible({ timeout: 5000 });
 
-    await page.locator('button:has-text("Reload")').first().click();
+    await page.reload();
     await page.getByRole('tab', { name: 'Light' }).click();
     await expect(colorInput(page, 'Brand color')).toBeVisible({ timeout: 10000 });
 
@@ -169,7 +169,7 @@ test.describe('Admin - Branding Settings', () => {
     await page.locator('button:has-text("Save")').first().click();
     await expect(page.getByText('Branding saved').first()).toBeVisible({ timeout: 5000 });
 
-    await page.locator('button:has-text("Reload")').first().click();
+    await page.reload();
     await expect(colorInput(page, 'Brand color')).toBeVisible({ timeout: 10000 });
 
     await page.waitForTimeout(500);
@@ -188,7 +188,7 @@ test.describe('Admin - Branding Settings', () => {
 
     await expect(lightColorInput).toHaveValue('#ff69b4');
 
-    await page.locator('button:has-text("Reload Preview")').click();
+    await page.locator('button:has-text("Reload preview")').click();
     await page.waitForTimeout(1000);
 
     await expect(lightColorInput).toHaveValue('#ff69b4');
@@ -220,7 +220,7 @@ test.describe('Admin - Branding Settings', () => {
     await page.locator('button:has-text("Save")').first().click();
     await expect(page.getByText('Branding saved').first()).toBeVisible({ timeout: 5000 });
 
-    await page.locator('button:has-text("Reload")').first().click();
+    await page.reload();
     await expect(page.getByAltText('Logo preview')).toHaveAttribute(
       'src',
       `data:image/png;base64,${expectedLogo}`
@@ -237,18 +237,18 @@ test.describe('Admin - Branding Settings', () => {
   });
 
   test('authorize preview exposes org and no-org variants in light and dark', async ({ page }) => {
-    await page.getByRole('button', { name: 'Authorize' }).click();
+    await page.getByRole('radio', { name: 'Approve' }).click();
     const frame = page.frameLocator('iframe[title="Branding Preview"]');
 
     await expect(frame.getByText('Choose which organization to use for this sign-in.')).toBeVisible();
     await expect(frame.getByText('Puzed')).toBeVisible();
 
-    await page.getByRole('button', { name: 'No org prompt' }).click();
+    await page.getByRole('radio', { name: 'No organizations' }).click();
     await expect(frame.getByText('Choose which organization to use for this sign-in.')).toHaveCount(0);
     await expect(frame.getByText('Permissions')).toBeVisible();
 
     await page.getByRole('tab', { name: 'Dark' }).click();
-    await page.getByRole('button', { name: 'App key' }).click();
+    await page.getByRole('radio', { name: 'Encrypted key' }).click();
     await expect(frame.getByText('Example Client 1 would like to:')).toBeVisible();
     await expect(frame.getByText('Encrypted app key', { exact: true })).toBeVisible();
 

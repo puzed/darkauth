@@ -1,901 +1,531 @@
-import { Check, ChevronDown, UserPlus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
-import ErrorBanner from "@/components/feedback/error-banner";
-import CheckboxRow from "@/components/form/checkbox-row";
-import FormActions from "@/components/layout/form-actions";
-import { FormField, FormGrid } from "@/components/layout/form-grid";
-import PageHeader from "@/components/layout/page-header";
-import RowActions from "@/components/row-actions";
-import MutedText from "@/components/text/muted-text";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
-import {
+  ActionBar,
+  Alert,
+  Badge,
+  Button,
+  CellText,
+  Checkbox,
+  Copyable,
+  DataTable,
+  DetailList,
   Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import tableStyles from "@/components/ui/table.module.css";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import adminApiService, {
-  type FederationConnection,
-  type Organization,
-  type OrganizationMember,
-  type Role,
-  type ScimBearerToken,
-  type User,
-} from "@/services/api";
-import styles from "./OrganizationEdit.module.css";
+  EmptyState,
+  Form,
+  ItemList,
+  LoadingState,
+  Page,
+  PageHeader,
+  RowMenu,
+  Section,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Toolbar,
+  toast,
+  useConfirm,
+} from "@DarkAuth/ui";
+import { ScrollText, UserPlus, Users as UsersIcon } from "lucide-react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import BackLink from "@/components/BackLink";
+import OrganizationFields, { type OrganizationDraft } from "@/components/OrganizationFields";
+import PageStatus from "@/components/PageStatus";
+import { useResource } from "@/hooks/useResource";
+import { attempt, errorMessage } from "@/lib/attempt";
+import { plural } from "@/lib/format";
+import adminApiService, { type OrganizationMember, type Role, type User } from "@/services/api";
+import styles from "./Lists.module.css";
 
-type OrganizationPayload = Organization & {
-  id?: string;
-  members?: unknown;
-};
+const back = <BackLink to="/organizations">Organizations</BackLink>;
 
-type MemberPayload = Partial<OrganizationMember> & {
-  id?: string;
-  userId?: string;
-  sub?: string;
-};
+const memberLabel = (member: OrganizationMember) => member.name || member.email || member.userSub;
 
-const normalizeOrganizationId = (organization: OrganizationPayload, fallbackId: string): string =>
-  organization.organizationId || organization.id || fallbackId;
+const isDefaultMemberRole = (role: Role) => role.defaultMember || role.default_member;
 
-const belongsToOrganization = (
-  item: { organizationId?: string | null },
-  organizationId: string
-): boolean => !item.organizationId || item.organizationId === organizationId;
+function RolePicker({
+  roles,
+  selected,
+  onChange,
+  disabled,
+}: {
+  roles: Role[];
+  selected: string[];
+  onChange: (roleIds: string[]) => void;
+  disabled?: boolean;
+}) {
+  if (roles.length === 0) return <p>There are no roles yet.</p>;
+  return roles.map((role) => (
+    <Checkbox
+      key={role.id}
+      label={role.name}
+      hint={role.description}
+      checked={selected.includes(role.id)}
+      disabled={disabled}
+      onCheckedChange={(checked) =>
+        onChange(checked ? [...selected, role.id] : selected.filter((id) => id !== role.id))
+      }
+    />
+  ));
+}
 
-const normalizeMembers = (members: unknown): OrganizationMember[] => {
-  if (!Array.isArray(members)) {
-    return [];
-  }
-
-  return members.map((raw, index) => {
-    const member = (raw || {}) as MemberPayload;
-    const roles = Array.isArray(member.roles)
-      ? member.roles.filter((role): role is { id: string; key: string; name: string } => {
-          return (
-            !!role &&
-            typeof role === "object" &&
-            "id" in role &&
-            "key" in role &&
-            "name" in role &&
-            typeof role.id === "string" &&
-            typeof role.key === "string" &&
-            typeof role.name === "string"
-          );
-        })
-      : [];
-
-    return {
-      membershipId: member.membershipId || member.id || `${member.userSub || member.sub || index}`,
-      userSub: member.userSub || member.sub || member.userId || "",
-      status: member.status || "active",
-      email: member.email || null,
-      name: member.name || null,
-      roles,
-    };
-  });
-};
-
-export default function OrganizationEdit() {
-  const { organizationId } = useParams<{ organizationId: string }>();
-  const navigate = useNavigate();
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+function AddMemberDialog({
+  open,
+  onOpenChange,
+  organizationId,
+  roles,
+  memberSubs,
+  onAdded,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  organizationId: string;
+  roles: Role[];
+  memberSubs: string[];
+  onAdded: () => Promise<void>;
+}) {
+  const [search, setSearch] = useState("");
+  const [users, setUsers] = useState<User[] | null>(null);
+  const [roleIds, setRoleIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [organization, setOrganization] = useState<Organization | null>(null);
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [forceOtp, setForceOtp] = useState(false);
-  const [members, setMembers] = useState<OrganizationMember[]>([]);
-  const [allRoles, setAllRoles] = useState<Role[]>([]);
-  const [federationConnections, setFederationConnections] = useState<FederationConnection[]>([]);
-  const [scimTokens, setScimTokens] = useState<ScimBearerToken[]>([]);
-  const [addUserOpen, setAddUserOpen] = useState(false);
-  const [addUserSearch, setAddUserSearch] = useState("");
-  const [debouncedAddUserSearch, setDebouncedAddUserSearch] = useState("");
-  const [addUserResults, setAddUserResults] = useState<User[]>([]);
-  const [addUserLoading, setAddUserLoading] = useState(false);
-  const [addUserSubmittingSub, setAddUserSubmittingSub] = useState<string | null>(null);
-  const [addUserError, setAddUserError] = useState<string | null>(null);
-  const [addUserRoleIds, setAddUserRoleIds] = useState<string[]>([]);
-  const [addUserRolesOpen, setAddUserRolesOpen] = useState(false);
-  const [editingMember, setEditingMember] = useState<OrganizationMember | null>(null);
-  const [editingRoleIds, setEditingRoleIds] = useState<string[]>([]);
-  const addUserRolesContainerRef = useRef<HTMLDivElement | null>(null);
-
-  const refreshMembers = useCallback(async (orgId: string) => {
-    const memberData = await adminApiService.getOrganizationMembers(orgId);
-    setMembers(normalizeMembers(memberData.members));
-  }, []);
-
-  const loadData = useCallback(async () => {
-    if (!organizationId) {
-      setError("Organization ID is required");
-      setLoading(false);
-      return;
-    }
-
-    try {
-      setLoading(true);
-      setError(null);
-      const [orgData, rolesData, federationData, scimData] = await Promise.all([
-        adminApiService.getOrganization(organizationId),
-        adminApiService.getRoles(),
-        adminApiService
-          .getFederationConnections({ organizationId, limit: 100 })
-          .catch(() => ({ connections: [] })),
-        adminApiService.getScimTokens().catch(() => ({ tokens: [] })),
-      ]);
-      const org = orgData as OrganizationPayload;
-      const resolvedOrganizationId = normalizeOrganizationId(org, organizationId);
-      setOrganization({
-        ...org,
-        organizationId: resolvedOrganizationId,
-      });
-      setName(org.name);
-      setSlug(org.slug);
-      setForceOtp(org.forceOtp === true);
-      setAllRoles(rolesData);
-      setFederationConnections(
-        federationData.connections.filter((connection) =>
-          belongsToOrganization(connection, resolvedOrganizationId)
-        )
-      );
-      setScimTokens(
-        scimData.tokens.filter((token) => belongsToOrganization(token, resolvedOrganizationId))
-      );
-      const orgMembers = normalizeMembers(org.members);
-      if (orgMembers.length > 0) {
-        setMembers(orgMembers);
-      } else {
-        try {
-          await refreshMembers(resolvedOrganizationId);
-        } catch {
-          setMembers([]);
-        }
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load organization");
-    } finally {
-      setLoading(false);
-    }
-  }, [organizationId, refreshMembers]);
+  const [addingSub, setAddingSub] = useState<string | null>(null);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (!open) return;
+    setSearch("");
+    setUsers(null);
+    setError(null);
+    setRoleIds(roles.filter(isDefaultMemberRole).map((role) => role.id));
+  }, [open, roles]);
 
   useEffect(() => {
-    const handle = setTimeout(() => {
-      setDebouncedAddUserSearch(addUserSearch.trim());
-    }, 300);
-    return () => clearTimeout(handle);
-  }, [addUserSearch]);
-
-  const memberSubs = useMemo(() => new Set(members.map((member) => member.userSub)), [members]);
-
-  const addableUsers = useMemo(
-    () => addUserResults.filter((user) => !memberSubs.has(user.sub)),
-    [addUserResults, memberSubs]
-  );
-
-  useEffect(() => {
-    if (!addUserOpen || !organization) return;
+    if (!open) return;
     let cancelled = false;
-
-    const searchUsers = async () => {
-      try {
-        setAddUserLoading(true);
-        setAddUserError(null);
-        const response = await adminApiService.getUsersPaged({
-          page: 1,
-          limit: 25,
-          search: debouncedAddUserSearch,
+    const handle = window.setTimeout(() => {
+      adminApiService
+        .getUsersPaged({ page: 1, limit: 25, search: search.trim() })
+        .then((response) => {
+          if (!cancelled) setUsers(response.users);
+        })
+        .catch((searchError) => {
+          if (cancelled) return;
+          setUsers([]);
+          setError(errorMessage(searchError));
         });
-        if (!cancelled) {
-          setAddUserResults(response.users);
-        }
-      } catch (e) {
-        if (!cancelled) {
-          setAddUserResults([]);
-          setAddUserError(e instanceof Error ? e.message : "Failed to search users");
-        }
-      } finally {
-        if (!cancelled) {
-          setAddUserLoading(false);
-        }
-      }
-    };
-
-    searchUsers();
-
+    }, 300);
     return () => {
       cancelled = true;
+      window.clearTimeout(handle);
     };
-  }, [addUserOpen, debouncedAddUserSearch, organization]);
+  }, [open, search]);
+
+  const add = async (user: User) => {
+    setAddingSub(user.sub);
+    setError(null);
+    try {
+      const member = await adminApiService.addOrganizationMember(organizationId, user.sub);
+      await adminApiService.updateOrganizationMemberRoles(
+        organizationId,
+        member.membershipId,
+        roleIds
+      );
+      toast({ title: `${user.name || user.email} added`, tone: "success" });
+      onOpenChange(false);
+    } catch (addError) {
+      setError(errorMessage(addError));
+    } finally {
+      setAddingSub(null);
+      await onAdded();
+    }
+  };
+
+  const addable = users?.filter((user) => !memberSubs.includes(user.sub));
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!addingSub) onOpenChange(next);
+      }}
+      title="Add member"
+      description="Pick their roles, then find the person."
+    >
+      {error && <Alert tone="danger">{error}</Alert>}
+      <RolePicker
+        roles={roles}
+        selected={roleIds}
+        onChange={setRoleIds}
+        disabled={addingSub !== null}
+      />
+      <Toolbar search={search} onSearchChange={setSearch} searchLabel="Search users" />
+      {!addable ? (
+        <LoadingState label="Finding users" />
+      ) : addable.length === 0 ? (
+        <p>Nobody else matches.</p>
+      ) : (
+        <ItemList
+          label="Users"
+          items={addable.map((user) => ({
+            key: user.sub,
+            title: user.name || user.email,
+            description: user.name ? user.email : undefined,
+            action: (
+              <Button
+                size="compact"
+                variant="secondary"
+                aria-label={`Add ${user.email}`}
+                onClick={() => void add(user)}
+                loading={addingSub === user.sub}
+                disabled={addingSub !== null}
+              >
+                Add
+              </Button>
+            ),
+          }))}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+export default function OrganizationEdit() {
+  const { organizationId = "" } = useParams<{ organizationId: string }>();
+  const navigate = useNavigate();
+  const confirm = useConfirm();
+  const [draft, setDraft] = useState<OrganizationDraft>({ name: "", slug: "", forceOtp: false });
+  const [submitting, setSubmitting] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [editingMember, setEditingMember] = useState<OrganizationMember | null>(null);
+  const [roleDraft, setRoleDraft] = useState<string[]>([]);
+
+  const load = useCallback(async () => {
+    const [organization, { members }, roles, federation, scim] = await Promise.all([
+      adminApiService.getOrganization(organizationId),
+      adminApiService.getOrganizationMembers(organizationId),
+      adminApiService.getRoles(),
+      adminApiService
+        .getFederationConnections({ organizationId, limit: 100 })
+        .catch(() => ({ connections: [] })),
+      adminApiService.getScimTokens().catch(() => ({ tokens: [] })),
+    ]);
+    return {
+      organization,
+      members,
+      roles,
+      connections: federation.connections.filter(
+        (connection) => connection.organizationId === organizationId
+      ),
+      tokens: scim.tokens.filter((token) => token.organizationId === organizationId),
+    };
+  }, [organizationId]);
+  const { data, error, reload } = useResource(load);
+  const saved = data?.organization;
 
   useEffect(() => {
-    if (!addUserRolesOpen) {
-      return;
-    }
+    if (saved) setDraft({ name: saved.name, slug: saved.slug, forceOtp: saved.forceOtp });
+  }, [saved]);
 
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (addUserRolesContainerRef.current && target) {
-        if (!addUserRolesContainerRef.current.contains(target)) {
-          setAddUserRolesOpen(false);
-        }
-      }
-    };
+  if (!data) return <PageStatus title="Organization" back={back} error={error} onRetry={reload} />;
+  const { organization, members, roles, connections, tokens } = data;
 
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setAddUserRolesOpen(false);
-      }
-    };
+  const run = async (action: () => Promise<unknown>, success: string, failure: string) => {
+    setSubmitting(true);
+    const succeeded = await attempt(action, { success, failure });
+    if (succeeded) await reload();
+    setSubmitting(false);
+    return succeeded;
+  };
 
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [addUserRolesOpen]);
-
-  const save = async () => {
-    if (!organization) return;
-    try {
-      setSubmitting(true);
-      setError(null);
-      await adminApiService.updateOrganization(organization.organizationId, {
-        name,
-        slug: slug.trim() || undefined,
-        forceOtp,
-      });
-      navigate("/organizations");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save organization");
-    } finally {
-      setSubmitting(false);
-    }
+  const save = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void run(
+      () =>
+        adminApiService.updateOrganization(organizationId, {
+          name: draft.name.trim(),
+          slug: draft.slug.trim() || undefined,
+          forceOtp: draft.forceOtp,
+        }),
+      "Organization saved",
+      "Unable to save organization"
+    );
   };
 
   const deleteOrganization = async () => {
-    if (!organization) return;
-    if (!confirm(`Delete organization "${organization.name}"? This action cannot be undone.`))
-      return;
-    try {
-      setSubmitting(true);
-      setError(null);
-      await adminApiService.deleteOrganization(organization.organizationId);
-      navigate("/organizations");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to delete organization");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const closeEditRoles = () => {
-    setEditingMember(null);
-    setEditingRoleIds([]);
-  };
-
-  const openEditRoles = (member: OrganizationMember) => {
-    setEditingMember(member);
-    setEditingRoleIds(member.roles.map((role) => role.id));
-  };
-
-  const toggleEditRole = (roleId: string, checked: boolean) => {
-    setEditingRoleIds((current) => {
-      if (checked) {
-        if (current.includes(roleId)) return current;
-        return [...current, roleId];
-      }
-      return current.filter((id) => id !== roleId);
+    const confirmed = await confirm({
+      title: `Delete ${organization.name}?`,
+      description: "Every member loses access through it. This cannot be undone.",
+      confirmLabel: "Delete organization",
+      danger: true,
     });
-  };
-
-  const saveEditedRoles = async () => {
-    if (!organization || !editingMember) return;
-    try {
-      setSubmitting(true);
-      setError(null);
-      await adminApiService.updateOrganizationMemberRoles(
-        organization.organizationId,
-        editingMember.membershipId,
-        editingRoleIds
-      );
-      try {
-        await refreshMembers(organization.organizationId);
-        closeEditRoles();
-      } catch {
-        setError("Roles updated, but failed to refresh member list");
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to update member roles");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const closeAddUser = () => {
-    setAddUserOpen(false);
-    setAddUserSearch("");
-    setDebouncedAddUserSearch("");
-    setAddUserResults([]);
-    setAddUserError(null);
-    setAddUserRoleIds([]);
-    setAddUserRolesOpen(false);
-  };
-
-  const openAddUser = () => {
-    setAddUserRoleIds([]);
-    setAddUserRolesOpen(false);
-    setAddUserOpen(true);
-    setAddUserError(null);
-  };
-
-  const toggleAddUserRole = (roleId: string) => {
-    setAddUserRoleIds((current) => {
-      if (current.includes(roleId)) {
-        return current.filter((id) => id !== roleId);
-      }
-      return [...current, roleId];
+    if (!confirmed) return;
+    const deleted = await attempt(() => adminApiService.deleteOrganization(organizationId), {
+      success: "Organization deleted",
+      failure: "Unable to delete organization",
     });
+    if (deleted) navigate("/organizations");
   };
 
-  const addUserToOrganization = async (userSub: string) => {
-    if (!organization) return;
-    try {
-      setAddUserSubmittingSub(userSub);
-      setAddUserError(null);
-      const createdMember = await adminApiService.addOrganizationMember(
-        organization.organizationId,
-        userSub
-      );
-      await adminApiService.updateOrganizationMemberRoles(
-        organization.organizationId,
-        createdMember.membershipId,
-        addUserRoleIds
-      );
-      await refreshMembers(organization.organizationId);
-      setAddUserSubmittingSub(null);
-      closeAddUser();
-    } catch (_e) {
-      setAddUserError("Unable to add user to organization");
-    } finally {
-      setAddUserSubmittingSub(null);
-    }
-  };
-
-  const removeMemberFromOrganization = async (member: OrganizationMember) => {
-    if (!organization) return;
-    const memberLabel = member.email || member.userSub;
-    if (!confirm(`Remove "${memberLabel}" from this organization?`)) return;
-
-    try {
-      setSubmitting(true);
-      setError(null);
-      await adminApiService.removeOrganizationMember(
-        organization.organizationId,
-        member.membershipId
-      );
-      await refreshMembers(organization.organizationId);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to remove member");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const selectedAddUserRoleLabels = useMemo(() => {
-    if (addUserRoleIds.length === 0) {
-      return "";
-    }
-
-    const roleNameById = new Map(allRoles.map((role) => [role.id, role.name]));
-    return addUserRoleIds
-      .map((roleId) => roleNameById.get(roleId))
-      .filter((name): name is string => !!name)
-      .join(", ");
-  }, [addUserRoleIds, allRoles]);
-
-  if (loading) return <div>Loading organization...</div>;
-
-  if (error && !organization) {
-    return (
-      <div>
-        <ErrorBanner withMargin>{error}</ErrorBanner>
-      </div>
+  const removeMember = async (member: OrganizationMember) => {
+    const confirmed = await confirm({
+      title: `Remove ${memberLabel(member)}?`,
+      description: `They lose access to ${organization.name} and its apps.`,
+      confirmLabel: "Remove member",
+      danger: true,
+    });
+    if (!confirmed) return;
+    await run(
+      () => adminApiService.removeOrganizationMember(organizationId, member.membershipId),
+      "Member removed",
+      "Unable to remove member"
     );
-  }
+  };
 
-  if (!organization) return null;
+  const saveRoles = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingMember) return;
+    const updated = await run(
+      () =>
+        adminApiService.updateOrganizationMemberRoles(
+          organizationId,
+          editingMember.membershipId,
+          roleDraft
+        ),
+      "Roles updated",
+      "Unable to update roles"
+    );
+    if (updated) setEditingMember(null);
+  };
 
-  const isFormValid = name.trim().length > 0;
+  const addMember = (
+    <Button icon={<UserPlus aria-hidden="true" />} onClick={() => setAdding(true)}>
+      Add member
+    </Button>
+  );
 
   return (
-    <div>
-      <PageHeader title="Manage Organization" subtitle={organization.name} />
-
-      {error && <ErrorBanner withMargin>{error}</ErrorBanner>}
-
+    <Page>
+      <PageHeader
+        back={back}
+        title={organization.name}
+        description={`${plural(members.length, "member")}`}
+        actions={
+          <Button variant="secondary" asChild>
+            <Link to={`/audit?organizationId=${encodeURIComponent(organizationId)}`}>
+              <ScrollText aria-hidden="true" /> Audit log
+            </Link>
+          </Button>
+        }
+      />
       <Tabs defaultValue="members">
-        <TabsList>
+        <TabsList aria-label="Organization">
           <TabsTrigger value="members">Members</TabsTrigger>
-          <TabsTrigger value="roles">Roles</TabsTrigger>
-          <TabsTrigger value="enterprise">Enterprise Connections</TabsTrigger>
-          <TabsTrigger value="security">Security</TabsTrigger>
-          <TabsTrigger value="audit">Audit</TabsTrigger>
+          <TabsTrigger value="enterprise">Enterprise connections</TabsTrigger>
+          <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
 
         <TabsContent value="members">
-          <Card className={styles.tabCard}>
-            <CardHeader>
-              <CardTitle>Members</CardTitle>
-              <MutedText size="sm">Manage organization members and roles</MutedText>
-            </CardHeader>
-            <CardContent>
-              <FormActions align="between" withBottomMargin>
-                <Button size="sm" variant="outline" onClick={openAddUser}>
-                  <UserPlus size={16} />
-                  Add User
-                </Button>
-              </FormActions>
-
-              {members.length === 0 ? (
-                <MutedText size="sm" spacing="sm">
-                  No members found for this organization
-                </MutedText>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Member</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Roles</TableHead>
-                      <TableHead className={tableStyles.actionCell}></TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {members.map((member) => (
-                      <TableRow key={member.membershipId}>
-                        <TableCell>
-                          <button
-                            type="button"
-                            className={tableStyles.primaryActionButton}
-                            onClick={() => openEditRoles(member)}
-                          >
-                            <span className={tableStyles.primaryActionText}>
-                              {member.email || member.userSub}
-                            </span>
-                          </button>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={member.status === "active" ? "default" : "secondary"}>
-                            {member.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <div className={styles.roleTags}>
-                            {member.roles.length === 0 ? (
-                              <span className={styles.noRoles}>No roles</span>
-                            ) : (
-                              member.roles.map((role) => (
-                                <span key={role.id} className={styles.roleTag}>
-                                  {role.name}
-                                </span>
-                              ))
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <RowActions
-                            items={[
-                              {
-                                key: "edit-roles",
-                                label: "Edit Roles",
-                                disabled: submitting,
-                                onClick: () => openEditRoles(member),
-                              },
-                              {
-                                key: "remove-member",
-                                label: "Remove from organization",
-                                destructive: true,
-                                disabled: submitting,
-                                onClick: () => removeMemberFromOrganization(member),
-                              },
-                            ]}
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="roles">
-          <Card className={styles.tabCard}>
-            <CardHeader>
-              <CardTitle>Roles</CardTitle>
-              <MutedText size="sm">Review role templates available to this organization</MutedText>
-            </CardHeader>
-            <CardContent>
-              {allRoles.length === 0 ? (
-                <MutedText size="sm">No roles are available.</MutedText>
-              ) : (
-                <div className={styles.roleCatalog}>
-                  {allRoles.map((role) => (
-                    <div key={role.id} className={styles.roleCatalogItem}>
-                      <div>
-                        <strong>{role.name}</strong>
-                        <MutedText size="sm">{role.key}</MutedText>
+          <Section title="Members" actions={members.length > 0 && addMember} flush>
+            <DataTable
+              label="Members"
+              rows={members}
+              rowKey={(member) => member.membershipId}
+              columns={[
+                {
+                  key: "member",
+                  header: "Member",
+                  cell: (member) => (
+                    <CellText
+                      title={
+                        <Link to={`/users/${encodeURIComponent(member.userSub)}`}>
+                          {memberLabel(member)}
+                        </Link>
+                      }
+                      detail={member.name ? member.email : undefined}
+                    />
+                  ),
+                },
+                {
+                  key: "roles",
+                  header: "Roles",
+                  cell: (member) =>
+                    member.roles.length === 0 ? (
+                      "No roles"
+                    ) : (
+                      <div className={styles.inline}>
+                        {member.roles.map((role) => (
+                          <Badge key={role.id}>{role.name}</Badge>
+                        ))}
                       </div>
-                      <div className={styles.roleTags}>
-                        {role.assignable ? (
-                          <span className={styles.roleTag}>Assignable</span>
-                        ) : null}
-                        {role.defaultMember || role.default_member ? (
-                          <span className={styles.roleTag}>Default member</span>
-                        ) : null}
-                        {role.defaultCreator || role.default_creator ? (
-                          <span className={styles.roleTag}>Default creator</span>
-                        ) : null}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ),
+                },
+                {
+                  key: "status",
+                  header: "Status",
+                  cell: (member) => (
+                    <Badge tone={member.status === "active" ? "success" : "warning"}>
+                      {member.status === "active" ? "Active" : member.status}
+                    </Badge>
+                  ),
+                },
+              ]}
+              actions={(member) => (
+                <RowMenu
+                  label={`Actions for ${memberLabel(member)}`}
+                  items={[
+                    {
+                      key: "roles",
+                      label: "Change roles",
+                      disabled: submitting,
+                      onSelect: () => {
+                        setRoleDraft(member.roles.map((role) => role.id));
+                        setEditingMember(member);
+                      },
+                    },
+                    {
+                      key: "remove",
+                      label: "Remove from organization",
+                      danger: true,
+                      separated: true,
+                      disabled: submitting,
+                      onSelect: () => void removeMember(member),
+                    },
+                  ]}
+                />
               )}
-            </CardContent>
-          </Card>
+              empty={<EmptyState icon={<UsersIcon />} title="No members yet" action={addMember} />}
+            />
+          </Section>
         </TabsContent>
 
         <TabsContent value="enterprise">
-          <Card className={styles.tabCard}>
-            <CardHeader>
-              <CardTitle>Enterprise Connections</CardTitle>
-              <MutedText size="sm">Organization-owned SSO and SCIM surfaces</MutedText>
-            </CardHeader>
-            <CardContent>
-              <div className={styles.enterpriseGrid}>
-                <div className={styles.enterprisePanel}>
-                  <strong>SSO connections</strong>
-                  <MutedText size="sm">
-                    {federationConnections.length === 0
-                      ? "No federation connections are linked to this organization yet."
-                      : `${federationConnections.length} federation connection${
-                          federationConnections.length === 1 ? "" : "s"
-                        }`}
-                  </MutedText>
-                  {federationConnections.map((connection) => (
-                    <div key={connection.id} className={styles.enterpriseItem}>
-                      <button
-                        type="button"
-                        className={tableStyles.primaryActionButton}
-                        onClick={() =>
-                          navigate(
-                            `/organizations/${encodeURIComponent(
-                              organization.organizationId
-                            )}/federation/${encodeURIComponent(connection.id)}`
-                          )
-                        }
-                      >
-                        <span className={tableStyles.primaryActionText}>{connection.name}</span>
-                      </button>
-                      <Badge variant={connection.enabled ? "default" : "secondary"}>
-                        {connection.enabled ? "Enabled" : "Disabled"}
-                      </Badge>
-                    </div>
-                  ))}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => navigate("/federation")}
-                  >
-                    Open Federation
-                  </Button>
-                </div>
-                <div className={styles.enterprisePanel}>
-                  <strong>SCIM provisioning</strong>
-                  <MutedText size="sm">
-                    {scimTokens.length === 0
-                      ? "No SCIM tokens are linked to this organization yet."
-                      : `${scimTokens.length} SCIM token${scimTokens.length === 1 ? "" : "s"}`}
-                  </MutedText>
-                  {scimTokens.map((token) => (
-                    <div key={token.id} className={styles.enterpriseItem}>
-                      <span>{token.name}</span>
-                      <Badge variant={token.revokedAt ? "secondary" : "default"}>
-                        {token.revokedAt ? "Revoked" : "Active"}
-                      </Badge>
-                    </div>
-                  ))}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => navigate("/scim")}
-                  >
-                    Open SCIM Tokens
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="security">
-          <Card className={styles.tabCard}>
-            <CardHeader>
-              <CardTitle>Organization Details</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <FormGrid columns={2}>
-                <FormField label={<Label>Organization ID</Label>}>
-                  <Input value={organization.organizationId} readOnly />
-                </FormField>
-                <FormField label={<Label>Organization Name *</Label>}>
-                  <Input
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    disabled={submitting}
-                  />
-                </FormField>
-                <FormField label={<Label>Slug</Label>}>
-                  <Input
-                    value={slug}
-                    onChange={(e) => setSlug(e.target.value)}
-                    disabled={submitting}
-                  />
-                </FormField>
-                <FormField label={<Label>Status</Label>}>
-                  <Input
-                    value={`${members.filter((member) => member.status === "active").length} active members`}
-                    readOnly
-                  />
-                </FormField>
-                <FormField label={<Label>Security</Label>}>
-                  <CheckboxRow
-                    id="organization-force-otp"
-                    label="Force OTP for all members"
-                    checked={forceOtp}
-                    disabled={submitting}
-                    onCheckedChange={(checked) => setForceOtp(checked)}
-                  />
-                </FormField>
-              </FormGrid>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="audit">
-          <Card className={styles.tabCard}>
-            <CardHeader>
-              <CardTitle>Audit</CardTitle>
-              <MutedText size="sm">Organization-scoped audit events will appear here.</MutedText>
-            </CardHeader>
-            <CardContent>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  navigate(
-                    `/audit?organizationId=${encodeURIComponent(organization.organizationId)}`
-                  )
-                }
-              >
-                Open Audit Logs
+          <Section
+            title="Single sign-on"
+            description="Lets members sign in with their company account."
+            actions={
+              <Button variant="secondary" asChild>
+                <Link to="/federation">Open Federation</Link>
               </Button>
-            </CardContent>
-          </Card>
+            }
+          >
+            {connections.length > 0 ? (
+              <ItemList
+                label="Single sign-on connections"
+                items={connections.map((connection) => ({
+                  key: connection.id,
+                  title: connection.name,
+                  description: connection.enabled ? "Enabled" : "Disabled",
+                  action: (
+                    <Button variant="secondary" size="compact" asChild>
+                      <Link
+                        to={`/organizations/${encodeURIComponent(organizationId)}/federation/${encodeURIComponent(connection.id)}`}
+                        aria-label={`Set up ${connection.name}`}
+                      >
+                        Set up
+                      </Link>
+                    </Button>
+                  ),
+                }))}
+              />
+            ) : (
+              <p>No connections yet.</p>
+            )}
+          </Section>
+          <Section
+            title="User provisioning"
+            description="Lets a company directory add and remove members with SCIM."
+            actions={
+              <Button variant="secondary" asChild>
+                <Link to="/scim">Open SCIM Tokens</Link>
+              </Button>
+            }
+          >
+            {tokens.length > 0 ? (
+              <ItemList
+                label="SCIM tokens"
+                items={tokens.map((token) => ({
+                  key: token.id,
+                  title: token.name,
+                  action: (
+                    <Badge tone={token.revokedAt ? "neutral" : "success"}>
+                      {token.revokedAt ? "Revoked" : "Active"}
+                    </Badge>
+                  ),
+                }))}
+              />
+            ) : (
+              <p>No SCIM tokens yet.</p>
+            )}
+          </Section>
+        </TabsContent>
+
+        <TabsContent value="settings">
+          <Section title="Details">
+            <Form onSubmit={save}>
+              <OrganizationFields draft={draft} onChange={setDraft} editing disabled={submitting} />
+              <DetailList
+                items={[
+                  {
+                    label: "Organization ID",
+                    value: <Copyable value={organizationId} label="organization ID" />,
+                  },
+                ]}
+              />
+              <ActionBar>
+                <Button type="submit" loading={submitting} disabled={!draft.name.trim()}>
+                  Save changes
+                </Button>
+              </ActionBar>
+            </Form>
+          </Section>
+          <Section
+            title="Delete organization"
+            description="Every member loses access through it. This cannot be undone."
+            actions={
+              <Button variant="danger" onClick={deleteOrganization} disabled={submitting}>
+                Delete organization
+              </Button>
+            }
+          />
         </TabsContent>
       </Tabs>
 
-      <FormActions withMargin>
-        <Button variant="outline" onClick={deleteOrganization} disabled={submitting}>
-          Delete Organization
-        </Button>
-        <Button onClick={save} disabled={submitting || !isFormValid}>
-          {submitting ? "Saving..." : "Save Changes"}
-        </Button>
-      </FormActions>
-
-      <Dialog
-        open={addUserOpen}
-        onOpenChange={(open) => {
-          if (!open) {
-            if (addUserSubmittingSub) return;
-            closeAddUser();
-            return;
-          }
-          openAddUser();
-        }}
-      >
-        <DialogContent style={{ maxWidth: 560 }}>
-          <DialogHeader>
-            <DialogTitle>Add User</DialogTitle>
-            <DialogDescription>
-              Search users by name, email, or subject and add them to this organization.
-            </DialogDescription>
-          </DialogHeader>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {allRoles.length > 0 && (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 8,
-                }}
-              >
-                <div className={styles.addUserRoleSelectContainer} ref={addUserRolesContainerRef}>
-                  <div className={styles.addUserRoleHeader}>
-                    <Label>Roles to assign</Label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!!addUserSubmittingSub}
-                      className={styles.addUserRoleSelectTrigger}
-                      onClick={() => setAddUserRolesOpen((open) => !open)}
-                    >
-                      <span className={styles.addUserRoleSelectValue}>
-                        {selectedAddUserRoleLabels || "Select roles"}
-                      </span>
-                      <ChevronDown size={14} />
-                    </Button>
-                  </div>
-                  {addUserRolesOpen && (
-                    <div className={styles.addUserRoleSelectPopover}>
-                      <Command>
-                        <CommandInput placeholder="Search roles..." />
-                        <CommandList>
-                          <CommandEmpty>No roles found</CommandEmpty>
-                          <CommandGroup>
-                            {allRoles.map((role) => {
-                              const selected = addUserRoleIds.includes(role.id);
-                              return (
-                                <CommandItem
-                                  key={role.id}
-                                  onSelect={() => toggleAddUserRole(role.id)}
-                                  className={styles.addUserRoleSelectItem}
-                                >
-                                  <span>{role.name}</span>
-                                  {selected && <Check size={14} />}
-                                </CommandItem>
-                              );
-                            })}
-                          </CommandGroup>
-                        </CommandList>
-                      </Command>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-            <div className={styles.addUserListSection}>
-              <Input
-                value={addUserSearch}
-                onChange={(e) => setAddUserSearch(e.target.value)}
-                placeholder="Search users..."
-                disabled={!!addUserSubmittingSub}
-              />
-              {addUserError && <ErrorBanner>{addUserError}</ErrorBanner>}
-              {addUserLoading ? (
-                <MutedText size="sm">Searching users...</MutedText>
-              ) : addableUsers.length === 0 ? (
-                <MutedText size="sm">No users found</MutedText>
-              ) : (
-                <div className={styles.addUserList}>
-                  {addableUsers.map((user) => (
-                    <div key={user.sub} className={styles.addUserListItem}>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 500 }}>{user.email}</div>
-                        <MutedText size="sm">
-                          {user.name ? `${user.name} · ${user.sub}` : user.sub}
-                        </MutedText>
-                      </div>
-                      <Button
-                        size="sm"
-                        onClick={() => addUserToOrganization(user.sub)}
-                        disabled={!!addUserSubmittingSub}
-                      >
-                        {addUserSubmittingSub === user.sub ? "Adding..." : "Add"}
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={closeAddUser} disabled={!!addUserSubmittingSub}>
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
+      <AddMemberDialog
+        open={adding}
+        onOpenChange={setAdding}
+        organizationId={organizationId}
+        roles={roles}
+        memberSubs={members.map((member) => member.userSub)}
+        onAdded={reload}
+      />
       <Dialog
         open={!!editingMember}
         onOpenChange={(open) => {
-          if (!open && !submitting) {
-            closeEditRoles();
-          }
+          if (!open && !submitting) setEditingMember(null);
         }}
+        title="Change roles"
+        description={editingMember ? memberLabel(editingMember) : undefined}
       >
-        <DialogContent style={{ maxWidth: 520 }}>
-          <DialogHeader>
-            <DialogTitle>Edit Roles</DialogTitle>
-            <DialogDescription>
-              {editingMember?.email || editingMember?.userSub || "Member"}
-            </DialogDescription>
-          </DialogHeader>
-          {allRoles.length === 0 ? (
-            <MutedText size="sm">No roles available</MutedText>
-          ) : (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 12,
-                maxHeight: 320,
-                overflowY: "auto",
-              }}
+        <Form onSubmit={saveRoles}>
+          <RolePicker
+            roles={roles}
+            selected={roleDraft}
+            onChange={setRoleDraft}
+            disabled={submitting}
+          />
+          <ActionBar>
+            <Button
+              variant="secondary"
+              onClick={() => setEditingMember(null)}
+              disabled={submitting}
             >
-              {allRoles.map((role) => {
-                const id = `role-${editingMember?.membershipId || "member"}-${role.id}`;
-                return (
-                  <CheckboxRow
-                    key={role.id}
-                    id={id}
-                    label={role.name}
-                    checked={editingRoleIds.includes(role.id)}
-                    disabled={submitting}
-                    onCheckedChange={(checked) => toggleEditRole(role.id, checked)}
-                  />
-                );
-              })}
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={closeEditRoles} disabled={submitting}>
               Cancel
             </Button>
-            <Button onClick={saveEditedRoles} disabled={submitting || !editingMember}>
-              {submitting ? "Saving..." : "Save"}
+            <Button type="submit" loading={submitting}>
+              Save roles
             </Button>
-          </DialogFooter>
-        </DialogContent>
+          </ActionBar>
+        </Form>
       </Dialog>
-    </div>
+    </Page>
   );
 }

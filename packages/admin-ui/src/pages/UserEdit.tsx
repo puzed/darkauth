@@ -1,395 +1,381 @@
-import { AlertTriangle, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router";
-import CheckboxRow from "@/components/form/checkbox-row";
-import FormActions from "@/components/layout/form-actions";
-import { FormField, FormGrid } from "@/components/layout/form-grid";
-import PageHeader from "@/components/layout/page-header";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import adminApiService, { type User, type UserKeyStatus } from "@/services/api";
+  ActionBar,
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  Copyable,
+  DataTable,
+  DetailList,
+  Field,
+  FieldGrid,
+  Form,
+  Input,
+  Page,
+  PageHeader,
+  Section,
+  useConfirm,
+} from "@DarkAuth/ui";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import BackLink from "@/components/BackLink";
+import PageStatus from "@/components/PageStatus";
+import TemporaryPasswordDialog, {
+  type TemporaryPasswordTarget,
+} from "@/components/TemporaryPasswordDialog";
+import { useResource } from "@/hooks/useResource";
+import { attempt } from "@/lib/attempt";
+import { formatDateTime } from "@/lib/format";
+import adminApiService, { type UserKeyStatus } from "@/services/api";
+import { setUserPassword } from "@/services/passwords";
+
+const keyStates: Record<UserKeyStatus["keyState"], string> = {
+  none: "Not set up",
+  locked: "Set up and locked",
+  unlocked: "Unlocked",
+  setup_required: "Setup needed",
+  recovery_required: "Recovery needed",
+};
+
+const unlockMethods: Record<string, string> = {
+  password: "Password",
+  passkey_prf: "Passkey",
+  trusted_device: "Trusted device",
+  recovery: "Recovery key",
+};
+
+const statusColumn = {
+  key: "status",
+  header: "Status",
+  cell: (row: { revokedAt?: string | null }) =>
+    row.revokedAt ? <Badge>Revoked</Badge> : <Badge tone="success">Active</Badge>,
+};
+
+const dateColumns = [
+  {
+    key: "createdAt",
+    header: "Created",
+    secondary: true,
+    cell: (row: { createdAt: string }) => formatDateTime(row.createdAt),
+  },
+  {
+    key: "lastUsedAt",
+    header: "Last used",
+    cell: (row: { lastUsedAt?: string | null }) => formatDateTime(row.lastUsedAt),
+  },
+];
+
+const back = <BackLink to="/users">Users</BackLink>;
 
 export default function UserEdit() {
-  const { sub } = useParams<{ sub: string }>();
+  const { sub = "" } = useParams<{ sub: string }>();
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [user, setUser] = useState<User | null>(null);
+  const confirm = useConfirm();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
-  const [otpStatus, setOtpStatus] = useState<{
-    enabled: boolean;
-    verified: boolean;
-    created_at?: string | null;
-    last_used_at?: string | null;
-  } | null>(null);
-  const [keyStatus, setKeyStatus] = useState<UserKeyStatus | null>(null);
-  const [keyStatusUnavailable, setKeyStatusUnavailable] = useState(false);
-  const [resetEmailSending, setResetEmailSending] = useState(false);
-  const [resetEmailMessage, setResetEmailMessage] = useState<string | null>(null);
   const [emailVerified, setEmailVerified] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [passwordTarget, setPasswordTarget] = useState<TemporaryPasswordTarget | null>(null);
 
   const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const users = await adminApiService.getUsers();
-      const u = users.find((x) => x.sub === sub);
-      if (!u) {
-        setError("User not found");
-        setLoading(false);
-        return;
-      }
-      setUser(u);
-      setEmail(u.email);
-      setName(u.name || "");
-      setEmailVerified(!!u.emailVerifiedAt);
-      try {
-        const s = await adminApiService.getUserOtpStatus(u.sub);
-        setOtpStatus(s);
-      } catch {}
-      try {
-        const status = await adminApiService.getUserKeyStatus(u.sub);
-        setKeyStatus(status);
-        setKeyStatusUnavailable(false);
-      } catch {
-        setKeyStatus(null);
-        setKeyStatusUnavailable(true);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load user");
-    } finally {
-      setLoading(false);
-    }
+    const [user, twoFactor, keyStatus] = await Promise.all([
+      adminApiService.getUser(sub),
+      adminApiService.getUserOtpStatus(sub).catch(() => null),
+      adminApiService.getUserKeyStatus(sub).catch(() => null),
+    ]);
+    return { user, twoFactor, keyStatus };
   }, [sub]);
+  const { data, error, reload } = useResource(load);
+  const savedUser = data?.user;
 
   useEffect(() => {
-    load();
-  }, [load]);
+    if (!savedUser) return;
+    setEmail(savedUser.email);
+    setName(savedUser.name || "");
+    setEmailVerified(!!savedUser.emailVerifiedAt);
+  }, [savedUser]);
 
-  const save = async () => {
-    if (!user) return;
-    try {
-      setSubmitting(true);
-      setError(null);
-      await adminApiService.updateUser(user.sub, { email, name: name || null, emailVerified });
-      navigate("/users");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save user");
-    } finally {
-      setSubmitting(false);
-    }
+  if (!data) return <PageStatus title="User" back={back} error={error} onRetry={reload} />;
+  const { user, twoFactor, keyStatus } = data;
+
+  const run = async (action: () => Promise<unknown>, success: string, failure: string) => {
+    setSubmitting(true);
+    if (await attempt(action, { success, failure })) await reload();
+    setSubmitting(false);
   };
 
-  const sendPasswordResetEmail = async () => {
-    if (!user) return;
-    try {
-      setResetEmailSending(true);
-      setError(null);
-      setResetEmailMessage(null);
-      await adminApiService.sendUserPasswordResetEmail(user.sub);
-      setResetEmailMessage("Password reset email sent");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to send password reset email");
-    } finally {
-      setResetEmailSending(false);
-    }
-  };
-
-  const revokeEnvelope = async (envelopeId: string) => {
-    if (!user) return;
-    if (!confirm(`Revoke key envelope ${envelopeId}?`)) return;
-    try {
-      setError(null);
-      await adminApiService.revokeUserKeyEnvelope(user.sub, envelopeId);
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to revoke key envelope");
-    }
-  };
-
-  const revokeTrustedDevice = async (deviceId: string) => {
-    if (!user) return;
-    if (!confirm(`Revoke trusted device ${deviceId}?`)) return;
-    try {
-      setError(null);
-      await adminApiService.revokeUserTrustedDevice(user.sub, deviceId);
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to revoke trusted device");
-    }
-  };
-
-  if (loading) return <div>Loading user...</div>;
-
-  if (error)
-    return (
-      <div>
-        <div>{error}</div>
-      </div>
+  const save = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void run(
+      () => adminApiService.updateUser(sub, { email, name: name || null, emailVerified }),
+      "User saved",
+      "Unable to save user"
     );
+  };
 
-  if (!user) return null;
+  const turnOffTwoFactor = async () => {
+    const confirmed = await confirm({
+      title: `Turn off two-factor for ${user.email}?`,
+      description: "They can sign in without a code until they set it up again.",
+      confirmLabel: "Turn off two-factor",
+      danger: true,
+    });
+    if (!confirmed) return;
+    await run(
+      () => adminApiService.deleteUserOtp(sub),
+      "Two-factor turned off",
+      "Unable to turn off two-factor"
+    );
+  };
+
+  const revokeEnvelope = async (envelopeId: string, method: string) => {
+    const confirmed = await confirm({
+      title: `Revoke ${method.toLowerCase()} unlock?`,
+      description:
+        "They can no longer use it to reach their encrypted data. If it is their only way in, that data is lost.",
+      confirmLabel: "Revoke",
+      danger: true,
+    });
+    if (!confirmed) return;
+    await run(
+      () => adminApiService.revokeUserKeyEnvelope(sub, envelopeId),
+      "Unlock method revoked",
+      "Unable to revoke unlock method"
+    );
+  };
+
+  const revokeTrustedDevice = async (deviceId: string, device: string) => {
+    const confirmed = await confirm({
+      title: `Revoke ${device}?`,
+      description: "That device can no longer unlock their encrypted data.",
+      confirmLabel: "Revoke device",
+      danger: true,
+    });
+    if (!confirmed) return;
+    await run(
+      () => adminApiService.revokeUserTrustedDevice(sub, deviceId),
+      "Device revoked",
+      "Unable to revoke device"
+    );
+  };
+
+  const deleteUser = async () => {
+    const confirmed = await confirm({
+      title: `Delete ${user.email}?`,
+      description: "Their account and encrypted access are removed. This cannot be undone.",
+      confirmLabel: "Delete user",
+      danger: true,
+    });
+    if (!confirmed) return;
+    const deleted = await attempt(() => adminApiService.deleteUser(sub), {
+      success: "User deleted",
+      failure: "Unable to delete user",
+    });
+    if (deleted) navigate("/users");
+  };
 
   return (
-    <div>
-      <PageHeader title="Edit User" subtitle={`User ID: ${sub || ""}`} />
-      <Card>
-        <CardHeader>
-          <CardTitle>User Details</CardTitle>
-          {otpStatus && (
-            <CardDescription>
-              OTP:{" "}
-              {otpStatus.enabled
-                ? otpStatus.verified
-                  ? "Enabled (Verified)"
-                  : "Enabled (Unverified)"
-                : "Disabled"}
-            </CardDescription>
-          )}
-        </CardHeader>
-        <CardContent>
-          {user?.passwordResetRequired && (
-            <Alert variant="warning" style={{ marginBottom: 16 }}>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 4 }}>
-                <AlertTriangle size={18} />
-                <AlertTitle>Password Reset Required</AlertTitle>
-              </div>
-              <AlertDescription>
-                The user is required to reset their password on next login
-              </AlertDescription>
-            </Alert>
-          )}
-          {resetEmailMessage && (
-            <Alert style={{ marginBottom: 16 }}>
-              <AlertTitle>{resetEmailMessage}</AlertTitle>
-            </Alert>
-          )}
-          <FormGrid columns={2}>
-            <FormField label={<Label>Subject ID</Label>}>
-              <Input value={user.sub} readOnly />
-            </FormField>
-            <FormField label={<Label>Email</Label>}>
+    <Page>
+      <PageHeader
+        back={back}
+        title={user.name || user.email}
+        description={user.name ? user.email : undefined}
+      />
+      {user.passwordResetRequired && (
+        <Alert tone="warning">They must choose a new password when they next sign in.</Alert>
+      )}
+      <Section title="Details">
+        <Form onSubmit={save}>
+          <FieldGrid>
+            <Field label="Email" required>
               <Input
+                type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(event) => setEmail(event.target.value)}
                 disabled={submitting}
               />
-            </FormField>
-            <FormField label={<Label>Email Status</Label>}>
-              <CheckboxRow
-                id="user-email-verified"
-                label="Verified"
-                checked={emailVerified}
-                disabled={submitting}
-                onCheckedChange={setEmailVerified}
-              />
-            </FormField>
-            <FormField label={<Label>Name</Label>}>
-              <Input value={name} onChange={(e) => setName(e.target.value)} disabled={submitting} />
-            </FormField>
-            <FormField label={<Label>Created</Label>}>
-              <Input value={new Date(user.createdAt).toLocaleString()} readOnly />
-            </FormField>
-            <FormField label={<Label>Last Activity</Label>}>
+            </Field>
+            <Field label="Name" optional>
               <Input
-                value={
-                  user.lastActivityAt ? new Date(user.lastActivityAt).toLocaleString() : "Never"
-                }
-                readOnly
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                disabled={submitting}
               />
-            </FormField>
-          </FormGrid>
-          <FormActions withMargin>
-            {user && (
-              <>
-                <Button
-                  variant="outline"
-                  disabled={resetEmailSending}
-                  onClick={sendPasswordResetEmail}
-                >
-                  {resetEmailSending ? "Sending..." : "Send Reset Email"}
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={async () => {
-                    await adminApiService.unlockUserOtp(user.sub);
-                    load();
-                  }}
-                >
-                  Unlock OTP
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={async () => {
-                    await adminApiService.deleteUserOtp(user.sub);
-                    load();
-                  }}
-                >
-                  Remove OTP
-                </Button>
-              </>
-            )}
-            <Button onClick={save} disabled={submitting}>
-              Save
+            </Field>
+          </FieldGrid>
+          <Checkbox
+            label="Email address is verified"
+            checked={emailVerified}
+            disabled={submitting}
+            onCheckedChange={setEmailVerified}
+          />
+          <DetailList
+            items={[
+              { label: "User ID", value: <Copyable value={user.sub} label="user ID" /> },
+              { label: "Created", value: formatDateTime(user.createdAt) },
+              { label: "Last active", value: formatDateTime(user.lastActivityAt) },
+            ]}
+          />
+          <ActionBar>
+            <Button type="submit" loading={submitting} disabled={!email.trim()}>
+              Save changes
             </Button>
-          </FormActions>
-        </CardContent>
-      </Card>
-      <Card style={{ marginTop: 24 }}>
-        <CardHeader>
-          <CardTitle>Key Status</CardTitle>
-          <CardDescription>
-            Account key setup, envelope inventory, and trusted device visibility.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {keyStatusUnavailable ? (
-            <Alert>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 4 }}>
-                <KeyRound size={18} />
-                <AlertTitle>Admin key status API unavailable</AlertTitle>
-              </div>
-              <AlertDescription>
-                This panel will populate when the admin user key-status endpoint is available.
-              </AlertDescription>
-            </Alert>
-          ) : keyStatus ? (
+          </ActionBar>
+        </Form>
+      </Section>
+      <Section title="Password">
+        <ActionBar>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              setPasswordTarget({
+                name: user.email,
+                setPassword: (password) => setUserPassword(sub, password),
+              })
+            }
+          >
+            Set temporary password
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={submitting}
+            onClick={() =>
+              void run(
+                () => adminApiService.sendUserPasswordResetEmail(sub),
+                "Password reset email sent",
+                "Unable to send the email"
+              )
+            }
+          >
+            Email a reset link
+          </Button>
+        </ActionBar>
+      </Section>
+      <Section
+        title="Two-factor authentication"
+        description={
+          twoFactor
+            ? twoFactor.enabled
+              ? `On. Last used: ${formatDateTime(twoFactor.last_used_at)}`
+              : "Off. They can turn it on from their security settings."
+            : "The status could not be loaded."
+        }
+        actions={
+          twoFactor?.enabled && (
             <>
-              <FormGrid columns={2}>
-                <FormField label={<Label>Key State</Label>}>
-                  <Input value={keyStatus.keyState} readOnly />
-                </FormField>
-                <FormField label={<Label>Account Keys</Label>}>
-                  <Input value={String(keyStatus.accountKeys.length)} readOnly />
-                </FormField>
-                <FormField label={<Label>Active Envelopes</Label>}>
-                  <Input
-                    value={String(
-                      keyStatus.envelopes.filter((envelope) => !envelope.revokedAt).length
-                    )}
-                    readOnly
-                  />
-                </FormField>
-                <FormField label={<Label>Trusted Devices</Label>}>
-                  <Input
-                    value={String(
-                      keyStatus.trustedDevices.filter((device) => !device.revokedAt).length
-                    )}
-                    readOnly
-                  />
-                </FormField>
-              </FormGrid>
-              <div style={{ marginTop: 24 }}>
-                <h3 style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <KeyRound size={18} />
-                  Key Envelopes
-                </h3>
-                {keyStatus.envelopes.length === 0 ? (
-                  <p style={{ color: "hsl(var(--muted-foreground))" }}>No key envelopes found.</p>
-                ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Type</TableHead>
-                        <TableHead>Version</TableHead>
-                        <TableHead>Created</TableHead>
-                        <TableHead>Last Used</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead></TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {keyStatus.envelopes.map((envelope) => (
-                        <TableRow key={envelope.envelopeId}>
-                          <TableCell>{envelope.type}</TableCell>
-                          <TableCell>{envelope.version}</TableCell>
-                          <TableCell>{new Date(envelope.createdAt).toLocaleString()}</TableCell>
-                          <TableCell>
-                            {envelope.lastUsedAt
-                              ? new Date(envelope.lastUsedAt).toLocaleString()
-                              : "Never"}
-                          </TableCell>
-                          <TableCell>{envelope.revokedAt ? "Revoked" : "Active"}</TableCell>
-                          <TableCell>
-                            <Button
-                              variant="outline"
-                              disabled={!!envelope.revokedAt}
-                              onClick={() => revokeEnvelope(envelope.envelopeId)}
-                            >
-                              <Trash2 size={16} />
-                              Revoke
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-              </div>
-              <div style={{ marginTop: 24 }}>
-                <h3 style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <ShieldCheck size={18} />
-                  Trusted Devices
-                </h3>
-                {keyStatus.trustedDevices.length === 0 ? (
-                  <p style={{ color: "hsl(var(--muted-foreground))" }}>No trusted devices found.</p>
-                ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Name</TableHead>
-                        <TableHead>Created</TableHead>
-                        <TableHead>Last Used</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead></TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {keyStatus.trustedDevices.map((device) => (
-                        <TableRow key={device.deviceId}>
-                          <TableCell>{device.name || device.deviceId}</TableCell>
-                          <TableCell>{new Date(device.createdAt).toLocaleString()}</TableCell>
-                          <TableCell>
-                            {device.lastUsedAt
-                              ? new Date(device.lastUsedAt).toLocaleString()
-                              : "Never"}
-                          </TableCell>
-                          <TableCell>{device.revokedAt ? "Revoked" : "Active"}</TableCell>
-                          <TableCell>
-                            <Button
-                              variant="outline"
-                              disabled={!!device.revokedAt}
-                              onClick={() => revokeTrustedDevice(device.deviceId)}
-                            >
-                              <Trash2 size={16} />
-                              Revoke
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-              </div>
+              <Button
+                variant="secondary"
+                disabled={submitting}
+                onClick={() =>
+                  void run(
+                    () => adminApiService.unlockUserOtp(sub),
+                    "Two-factor unlocked",
+                    "Unable to unlock two-factor"
+                  )
+                }
+              >
+                Unlock
+              </Button>
+              <Button variant="danger" disabled={submitting} onClick={turnOffTwoFactor}>
+                Turn off
+              </Button>
             </>
-          ) : (
-            <div>Loading key status...</div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+          )
+        }
+      />
+      {keyStatus ? (
+        <>
+          <Section
+            title="Encryption keys"
+            description={`${keyStates[keyStatus.keyState] ?? keyStatus.keyState}. These are the ways they can unlock their encrypted data.`}
+            flush
+          >
+            <DataTable
+              label="Unlock methods"
+              rows={keyStatus.envelopes}
+              rowKey={(envelope) => envelope.envelopeId}
+              columns={[
+                {
+                  key: "type",
+                  header: "Unlock with",
+                  cell: (envelope) => unlockMethods[envelope.type] ?? envelope.type,
+                },
+                statusColumn,
+                ...dateColumns,
+              ]}
+              actions={(envelope) =>
+                envelope.revokedAt ? null : (
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    disabled={submitting}
+                    onClick={() =>
+                      void revokeEnvelope(
+                        envelope.envelopeId,
+                        unlockMethods[envelope.type] ?? envelope.type
+                      )
+                    }
+                  >
+                    Revoke
+                  </Button>
+                )
+              }
+              empty="No unlock methods yet."
+            />
+          </Section>
+          <Section title="Trusted devices" flush>
+            <DataTable
+              label="Trusted devices"
+              rows={keyStatus.trustedDevices}
+              rowKey={(device) => device.deviceId}
+              columns={[
+                {
+                  key: "name",
+                  header: "Device",
+                  cell: (device) => device.name || "Unnamed device",
+                },
+                statusColumn,
+                ...dateColumns,
+              ]}
+              actions={(device) =>
+                device.revokedAt ? null : (
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    disabled={submitting}
+                    onClick={() =>
+                      void revokeTrustedDevice(device.deviceId, device.name || "this device")
+                    }
+                  >
+                    Revoke
+                  </Button>
+                )
+              }
+              empty="No trusted devices yet."
+            />
+          </Section>
+        </>
+      ) : (
+        <Section title="Encryption keys">
+          <Alert tone="warning">Their encryption key status could not be loaded.</Alert>
+        </Section>
+      )}
+      <Section
+        title="Delete user"
+        description="Removes their account and encrypted access for good."
+        actions={
+          <Button variant="danger" onClick={deleteUser}>
+            Delete user
+          </Button>
+        }
+      />
+      <TemporaryPasswordDialog
+        target={passwordTarget}
+        onClose={() => {
+          setPasswordTarget(null);
+          void reload();
+        }}
+      />
+    </Page>
   );
 }

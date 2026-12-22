@@ -7,7 +7,6 @@ interface StoredSession {
   role: "read" | "write";
   timestamp: number;
   sessionKey?: string;
-  exportKey?: string;
   otpRequired?: boolean;
   otpVerified?: boolean;
 }

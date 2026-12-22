@@ -1,0 +1,103 @@
+.columns {
+  display: grid;
+  grid-template-columns: minmax(20rem, 5fr) minmax(24rem, 6fr);
+  align-items: start;
+  gap: var(--da-space-6);
+}
+
+.fields,
+.look,
+.colorGroup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--da-space-5);
+}
+
+.fields {
+  gap: var(--da-space-6);
+}
+
+.colorGroup h3 {
+  margin: 0;
+  font-size: var(--da-font-md);
+}
+
+.preview {
+  position: sticky;
+  top: var(--da-space-6);
+  min-width: 0;
+}
+
+.previewControls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--da-space-3);
+}
+
+.frame {
+  display: block;
+  width: 100%;
+  height: min(46rem, calc(100vh - 16rem));
+  min-height: 30rem;
+  margin-inline: auto;
+  border: 1px solid var(--da-color-border);
+  border-radius: var(--da-surface-radius);
+}
+
+.frame[data-width="phone"] {
+  max-width: 26.25rem;
+}
+
+.colorField,
+.imageField {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--da-space-2) var(--da-space-4);
+}
+
+.colorField > :first-child,
+.imageField > :first-child {
+  flex: 1 1 12rem;
+}
+
+.colorField p,
+.imageField p {
+  margin: 0;
+  color: var(--da-color-text-muted);
+  font-size: var(--da-font-sm);
+}
+
+.colorControls,
+.imageActions {
+  display: flex;
+  align-items: center;
+  gap: var(--da-space-2);
+}
+
+.colorControls > :first-child {
+  width: 10.5rem;
+}
+
+.colorField .invalid {
+  flex-basis: 100%;
+  color: var(--da-color-danger);
+}
+
+.imageField img {
+  max-width: 8rem;
+  height: 2.25rem;
+  object-fit: contain;
+}
+
+@media (max-width: 1100px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .preview {
+    position: static;
+  }
+}

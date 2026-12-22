@@ -25,10 +25,10 @@ test.describe('Admin Dashboard - Audit Logs Widget', () => {
   test('shows Admin Login in Recent Activity', async ({ page }) => {
     const admin = { email: FIXED_TEST_ADMIN.email, password: FIXED_TEST_ADMIN.password };
     await ensureAdminDashboard(page, servers, admin);
-    await expect(page.getByText('Recent Activity')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'Recent activity' })).toBeVisible({ timeout: 15000 });
 
-    await expect(page.getByText(/Admin Login/i)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Admin login/i).first()).toBeVisible({ timeout: 15000 });
 
-    await expect(page.getByRole('button', { name: /View All/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'View all' })).toBeVisible();
   });
 });

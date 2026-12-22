@@ -290,6 +290,24 @@ export async function updateUserProfileName(
   return toUserProfileResponse(updated || { ...existing, name });
 }
 
+export async function getUserForAdmin(context: Context, sub: string) {
+  const [user] = await context.db
+    .select({
+      sub: users.sub,
+      email: users.email,
+      name: users.name,
+      createdAt: users.createdAt,
+      lastActivityAt: users.lastActivityAt,
+      emailVerifiedAt: users.emailVerifiedAt,
+      passwordResetRequired: users.passwordResetRequired,
+    })
+    .from(users)
+    .where(eq(users.sub, sub))
+    .limit(1);
+  if (!user) throw new NotFoundError("User not found");
+  return user;
+}
+
 export async function getUserBySub(context: Context, sub: string) {
   const user = await context.db.query.users.findFirst({ where: eq(users.sub, sub) });
   return user;

@@ -1,395 +1,180 @@
-import { Edit, KeyRound, RotateCcw, Trash2, UserPlus, Users as UsersIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
-import EmptyState from "@/components/empty-state";
-import ErrorBanner from "@/components/feedback/error-banner";
-import PageHeader from "@/components/layout/page-header";
-import ListCard from "@/components/list/list-card";
-import RowActions from "@/components/row-actions";
-import rowActionsStyles from "@/components/row-actions.module.css";
-import StatsCard, { StatsGrid } from "@/components/stats-card";
-import ListPagination from "@/components/table/list-pagination";
-import SortableTableHead from "@/components/table/sortable-table-head";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import tableStyles from "@/components/ui/table.module.css";
-import UserCell from "@/components/user/user-cell";
-import { cn } from "@/lib/utils";
-import adminApiService, { type SortOrder, type User } from "@/services/api";
-import { sha256Base64Url } from "@/services/hash";
-import { logger } from "@/services/logger";
-import adminOpaqueService from "@/services/opaque-cloudflare";
+import { Badge, Button, CellText, type Column, EmptyState, useConfirm } from "@DarkAuth/ui";
+import { UserPlus, Users as UsersIcon } from "lucide-react";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router";
+import ListPage from "@/components/ListPage";
+import TemporaryPasswordDialog, {
+  type TemporaryPasswordTarget,
+} from "@/components/TemporaryPasswordDialog";
+import { type ListQuery, usePagedList } from "@/hooks/usePagedList";
+import { attempt } from "@/lib/attempt";
+import { formatDate } from "@/lib/format";
+import adminApiService, { type User } from "@/services/api";
+import { setUserPassword } from "@/services/passwords";
 
-interface UserWithDetails extends User {
-  permissions?: string[];
-  otp?: { enabled: boolean; pending: boolean; verified: boolean };
+type UserRow = User & { twoFactor: "on" | "pending" | "off" | "unknown" };
+
+const twoFactorBadges = {
+  on: <Badge tone="success">On</Badge>,
+  pending: <Badge tone="warning">Setup started</Badge>,
+  off: <Badge>Off</Badge>,
+  unknown: "Unknown",
+};
+
+async function loadUsers(query: ListQuery) {
+  const response = await adminApiService.getUsersPaged(query);
+  const rows = await Promise.all(
+    response.users.map(async (user): Promise<UserRow> => {
+      try {
+        const status = await adminApiService.getUserOtpStatus(user.sub);
+        return { ...user, twoFactor: status.enabled ? "on" : status.pending ? "pending" : "off" };
+      } catch {
+        return { ...user, twoFactor: "unknown" };
+      }
+    })
+  );
+  return { rows, pagination: response.pagination };
 }
+
+const userUrl = (user: User) => `/users/${encodeURIComponent(user.sub)}`;
+
+const columns: Array<Column<UserRow>> = [
+  {
+    key: "name",
+    header: "User",
+    sortable: true,
+    cell: (user) => (
+      <CellText
+        title={<Link to={userUrl(user)}>{user.name || user.email}</Link>}
+        detail={user.name ? user.email : undefined}
+      />
+    ),
+  },
+  { key: "twoFactor", header: "Two-factor", cell: (user) => twoFactorBadges[user.twoFactor] },
+  {
+    key: "lastActivityAt",
+    header: "Last active",
+    secondary: true,
+    sortable: true,
+    cell: (user) => formatDate(user.lastActivityAt),
+  },
+  {
+    key: "createdAt",
+    header: "Created",
+    sortable: true,
+    secondary: true,
+    cell: (user) => formatDate(user.createdAt),
+  },
+];
 
 export default function Users() {
   const navigate = useNavigate();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [users, setUsers] = useState<UserWithDetails[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [sortBy, setSortBy] = useState("createdAt");
-  const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
-  const [openActionsRowSub, setOpenActionsRowSub] = useState<string | null>(null);
-  const [rowActionsInFlight, setRowActionsInFlight] = useState<Record<string, boolean>>({});
-  const rowActionsInFlightRef = useRef(new Set<string>());
+  const confirm = useConfirm();
+  const list = usePagedList(loadUsers, { sortBy: "createdAt", sortOrder: "desc" });
+  const [passwordTarget, setPasswordTarget] = useState<TemporaryPasswordTarget | null>(null);
 
-  const toggleSort = (field: string) => {
-    setCurrentPage(1);
-    if (sortBy === field) {
-      setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSortBy(field);
-    setSortOrder("asc");
+  const run = async (action: () => Promise<unknown>, success: string, failure: string) => {
+    if (await attempt(action, { success, failure })) list.reload();
   };
 
-  const loadUsers = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const response = await adminApiService.getUsersPaged({
-        page: currentPage,
-        limit: 20,
-        search: debouncedSearch,
-        sortBy,
-        sortOrder,
-      });
-      const base = response.users as UserWithDetails[];
-      const enriched = await Promise.all(
-        base.map(async (u) => {
-          try {
-            const s = await adminApiService.getUserOtpStatus(u.sub);
-            return {
-              ...u,
-              otp: { enabled: !!s.enabled, pending: !!s.pending, verified: !!s.verified },
-            };
-          } catch {
-            return { ...u };
-          }
-        })
-      );
-      setUsers(enriched);
-      setTotalPages(response.pagination.totalPages);
-      setTotalCount(response.pagination.total);
-    } catch (loadError) {
-      logger.error(loadError, "Failed to load users");
-      setError(loadError instanceof Error ? loadError.message : "Failed to load users");
-    } finally {
-      setLoading(false);
-    }
-  }, [currentPage, debouncedSearch, sortBy, sortOrder]);
-
-  useEffect(() => {
-    loadUsers();
-  }, [loadUsers]);
-
-  useEffect(() => {
-    const handle = setTimeout(() => {
-      setDebouncedSearch(searchQuery);
-      setCurrentPage(1);
-    }, 300);
-    return () => clearTimeout(handle);
-  }, [searchQuery]);
-
-  const runUserRowAction = useCallback(async (sub: string, action: () => Promise<void>) => {
-    if (rowActionsInFlightRef.current.has(sub)) return;
-    rowActionsInFlightRef.current.add(sub);
-    setRowActionsInFlight((prev) => ({ ...prev, [sub]: true }));
-    try {
-      await action();
-    } finally {
-      rowActionsInFlightRef.current.delete(sub);
-      setRowActionsInFlight((prev) => {
-        if (!prev[sub]) return prev;
-        const { [sub]: _removed, ...rest } = prev;
-        return rest;
-      });
-    }
-  }, []);
-
-  const handleDeleteUser = async (user: User) => {
-    if (!confirm(`Delete user ${user.email || user.sub}?`)) return;
-    await runUserRowAction(user.sub, async () => {
-      try {
-        setError(null);
-        await adminApiService.deleteUser(user.sub);
-        setUsers((prev) => prev.filter((u) => u.sub !== user.sub));
-      } catch (deleteError) {
-        setError(deleteError instanceof Error ? deleteError.message : "Failed to delete user");
-      }
+  const deleteUser = async (user: User) => {
+    const confirmed = await confirm({
+      title: `Delete ${user.email}?`,
+      description: "Their account and encrypted access are removed. This cannot be undone.",
+      confirmLabel: "Delete user",
+      danger: true,
     });
+    if (!confirmed) return;
+    await run(() => adminApiService.deleteUser(user.sub), "User deleted", "Unable to delete user");
   };
 
-  const requirePasswordReset = async (user: User) => {
-    await runUserRowAction(user.sub, async () => {
-      try {
-        await adminApiService.requireUserPasswordReset(user.sub);
-      } catch (resetError) {
-        setError(resetError instanceof Error ? resetError.message : "Failed to mark reset");
-      }
+  const turnOffTwoFactor = async (user: User) => {
+    const confirmed = await confirm({
+      title: `Turn off two-factor for ${user.email}?`,
+      description: "They can sign in without a code until they set it up again.",
+      confirmLabel: "Turn off two-factor",
+      danger: true,
     });
+    if (!confirmed) return;
+    await run(
+      () => adminApiService.deleteUserOtp(user.sub),
+      "Two-factor turned off",
+      "Unable to turn off two-factor"
+    );
   };
 
-  const setTemporaryPassword = async (user: User) => {
-    await runUserRowAction(user.sub, async () => {
-      const pwd = window.prompt(`Set temporary password for ${user.email}`);
-      if (!pwd) return;
-      try {
-        const start = await adminOpaqueService.startRegistration(pwd);
-        const startResp = await adminApiService.userPasswordSetStart(user.sub, start.request);
-        const finish = await adminOpaqueService.finishRegistration(
-          startResp.message,
-          startResp.serverPublicKey,
-          start.state,
-          startResp.identityU
-        );
-        const hash = await sha256Base64Url(finish.passwordKey);
-        await adminApiService.userPasswordSetFinish(user.sub, finish.request, hash);
-      } catch (setError) {
-        setError(setError instanceof Error ? setError.message : "Failed to set password");
-      }
-    });
-  };
-
-  const removeOtp = async (user: User) => {
-    await runUserRowAction(user.sub, async () => {
-      try {
-        await adminApiService.deleteUserOtp(user.sub);
-      } catch (otpError) {
-        setError(otpError instanceof Error ? otpError.message : "Failed to remove OTP");
-      }
-    });
-  };
-
-  const unlockOtp = async (user: User) => {
-    await runUserRowAction(user.sub, async () => {
-      try {
-        await adminApiService.unlockUserOtp(user.sub);
-      } catch (otpError) {
-        setError(otpError instanceof Error ? otpError.message : "Failed to unlock OTP");
-      }
-    });
-  };
-
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
-  };
-
-  const formatOptionalDate = (dateString?: string | null) => {
-    return dateString ? formatDate(dateString) : "Never";
-  };
-
-  const openUser = (user: User) => {
-    navigate(`/users/${encodeURIComponent(user.sub)}`);
-  };
-
-  if (loading && users.length === 0) return null;
+  const addUser = (
+    <Button asChild>
+      <Link to="/users/new">
+        <UserPlus aria-hidden="true" /> Add user
+      </Link>
+    </Button>
+  );
 
   return (
-    <div>
-      <PageHeader
-        title="Users"
-        subtitle="Manage user accounts and permissions"
-        actions={
-          <div style={{ display: "flex", gap: 8 }}>
-            <Button onClick={() => navigate("/users/new")}>
-              <UserPlus />
-              Add User
-            </Button>
-          </div>
-        }
-      />
-
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-
-      <StatsGrid>
-        <StatsCard
-          title="Total Users"
-          icon={<UsersIcon size={16} />}
-          value={totalCount}
-          description="Registered users"
-        />
-      </StatsGrid>
-
-      <ListCard
-        title="User Management"
-        description="View and manage all user accounts"
-        search={{ placeholder: "Search users...", value: searchQuery, onChange: setSearchQuery }}
-      >
-        {users.length === 0 ? (
-          <EmptyState
-            icon={<UsersIcon />}
-            title="No Users Found"
-            description={
-              searchQuery ? "Try adjusting your search" : "No users have been registered yet"
-            }
-          />
-        ) : (
-          <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <SortableTableHead
-                    label="User"
-                    isActive={sortBy === "name"}
-                    sortOrder={sortOrder}
-                    onToggle={() => toggleSort("name")}
-                  />
-                  <SortableTableHead
-                    label="Email"
-                    isActive={sortBy === "email"}
-                    sortOrder={sortOrder}
-                    onToggle={() => toggleSort("email")}
-                  />
-                  <TableHead>Security</TableHead>
-                  <SortableTableHead
-                    label="Last activity"
-                    isActive={sortBy === "lastActivityAt"}
-                    sortOrder={sortOrder}
-                    onToggle={() => toggleSort("lastActivityAt")}
-                  />
-                  <SortableTableHead
-                    label="Created"
-                    isActive={sortBy === "createdAt"}
-                    sortOrder={sortOrder}
-                    onToggle={() => toggleSort("createdAt")}
-                  />
-                  <TableHead className={tableStyles.actionCell}></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {users.map((user) => {
-                  const isRowActionInFlight = !!rowActionsInFlight[user.sub];
-                  return (
-                    <TableRow
-                      key={user.sub}
-                      className={cn(openActionsRowSub === user.sub && rowActionsStyles.rowActive)}
-                    >
-                      <TableCell>
-                        <button
-                          type="button"
-                          className={tableStyles.primaryActionButton}
-                          onClick={() => openUser(user)}
-                        >
-                          <UserCell name={user.name} email={user.email} sub={user.sub} />
-                        </button>
-                      </TableCell>
-                      <TableCell>{user.email}</TableCell>
-                      <TableCell>
-                        {user.otp?.enabled ? (
-                          <Badge>OTP</Badge>
-                        ) : user.otp?.pending ? (
-                          <Badge variant="secondary">OTP Pending</Badge>
-                        ) : (
-                          <span style={{ color: "hsl(var(--muted-foreground))" }}>None</span>
-                        )}
-                      </TableCell>
-                      <TableCell>{formatOptionalDate(user.lastActivityAt)}</TableCell>
-                      <TableCell>{formatDate(user.createdAt)}</TableCell>
-                      <TableCell>
-                        <RowActions
-                          open={openActionsRowSub === user.sub}
-                          onOpenChange={(open) => setOpenActionsRowSub(open ? user.sub : null)}
-                          items={[
-                            {
-                              key: "edit",
-                              label: "Edit User",
-                              icon: <Edit className="h-4 w-4" />,
-                              disabled: isRowActionInFlight,
-                              onClick: () => openUser(user),
-                            },
-                            {
-                              key: "reset",
-                              label: "Reset Password",
-                              icon: <KeyRound className="h-4 w-4" />,
-                              disabled: isRowActionInFlight,
-                              onClick: () => {},
-                              children: [
-                                {
-                                  key: "set-temp",
-                                  label: "Set Temporary Password",
-                                  icon: <KeyRound className="h-4 w-4" />,
-                                  disabled: isRowActionInFlight,
-                                  onClick: () => setTemporaryPassword(user),
-                                },
-                                {
-                                  key: "require",
-                                  label: "Require Reset",
-                                  icon: <RotateCcw className="h-4 w-4" />,
-                                  disabled: isRowActionInFlight,
-                                  onClick: () => requirePasswordReset(user),
-                                },
-                              ],
-                            },
-                            {
-                              key: "otp",
-                              label: "OTP",
-                              icon: <KeyRound className="h-4 w-4" />,
-                              disabled: isRowActionInFlight,
-                              onClick: () => {},
-                              children: [
-                                {
-                                  key: "otp-remove",
-                                  label: "Remove OTP",
-                                  icon: <RotateCcw className="h-4 w-4" />,
-                                  disabled: isRowActionInFlight,
-                                  onClick: () => removeOtp(user),
-                                },
-                                {
-                                  key: "otp-unlock",
-                                  label: "Unlock OTP",
-                                  icon: <RotateCcw className="h-4 w-4" />,
-                                  disabled: isRowActionInFlight,
-                                  onClick: () => unlockOtp(user),
-                                },
-                              ],
-                            },
-                            {
-                              key: "delete",
-                              label: "Delete User",
-                              icon: <Trash2 className="h-4 w-4" />,
-                              destructive: true,
-                              disabled: isRowActionInFlight,
-                              onClick: () => handleDeleteUser(user),
-                            },
-                          ]}
-                        />
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-            <div style={{ marginTop: 20 }}>
-              <ListPagination
-                currentPage={currentPage}
-                totalPages={totalPages}
-                onPageChange={setCurrentPage}
-              />
-            </div>
-          </>
-        )}
-      </ListCard>
-    </div>
+    <ListPage
+      title="Users"
+      description="People who can sign in to your apps."
+      noun="users"
+      actions={addUser}
+      list={list}
+      columns={columns}
+      rowKey={(user) => user.sub}
+      rowLabel={(user) => user.email}
+      rowActions={(user) => [
+        { key: "edit", label: "Edit", onSelect: () => navigate(userUrl(user)) },
+        {
+          key: "set-password",
+          label: "Set temporary password",
+          onSelect: () =>
+            setPasswordTarget({
+              name: user.email,
+              setPassword: (password) => setUserPassword(user.sub, password),
+            }),
+        },
+        {
+          key: "require-reset",
+          label: "Require a new password",
+          onSelect: () =>
+            void run(
+              () => adminApiService.requireUserPasswordReset(user.sub),
+              "They must choose a new password when they next sign in",
+              "Unable to require a new password"
+            ),
+        },
+        {
+          key: "unlock-two-factor",
+          label: "Unlock two-factor",
+          separated: true,
+          disabled: user.twoFactor !== "on",
+          onSelect: () =>
+            void run(
+              () => adminApiService.unlockUserOtp(user.sub),
+              "Two-factor unlocked",
+              "Unable to unlock two-factor"
+            ),
+        },
+        {
+          key: "remove-two-factor",
+          label: "Turn off two-factor",
+          disabled: user.twoFactor === "off",
+          onSelect: () => void turnOffTwoFactor(user),
+        },
+        {
+          key: "delete",
+          label: "Delete",
+          danger: true,
+          separated: true,
+          onSelect: () => void deleteUser(user),
+        },
+      ]}
+      empty={
+        <EmptyState icon={<UsersIcon />} title="No users yet" action={addUser}>
+          Add someone, or turn on self-registration in Settings.
+        </EmptyState>
+      }
+    >
+      <TemporaryPasswordDialog target={passwordTarget} onClose={() => setPasswordTarget(null)} />
+    </ListPage>
   );
 }

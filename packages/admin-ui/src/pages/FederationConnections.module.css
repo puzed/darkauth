@@ -1,0 +1,15 @@
+.check {
+  display: flex;
+  gap: var(--da-space-2);
+  max-width: 32rem;
+}
+
+.check button {
+  flex: none;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--da-space-2);
+}

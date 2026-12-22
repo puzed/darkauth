@@ -1,23 +1,28 @@
+import { Button, EmptyState, Page, PageHeader } from "@DarkAuth/ui";
 import { useEffect } from "react";
-import { useLocation } from "react-router";
-import PageHeader from "@/components/layout/page-header";
+import { Link, useLocation } from "react-router";
 import { logger } from "@/services/logger";
 
-const NotFound = () => {
-  const location = useLocation();
+export default function NotFound() {
+  const { pathname } = useLocation();
 
   useEffect(() => {
-    logger.error({ path: location.pathname }, "404 route access");
-  }, [location.pathname]);
+    logger.error({ path: pathname }, "404 route access");
+  }, [pathname]);
 
   return (
-    <div>
-      <PageHeader title="404" subtitle="Page not found" />
-      <div style={{ padding: 24 }}>
-        <a href="/">Return to Home</a>
-      </div>
-    </div>
+    <Page>
+      <PageHeader title="Page not found" />
+      <EmptyState
+        title="There is nothing at this address"
+        action={
+          <Button asChild>
+            <Link to="/">Go to the dashboard</Link>
+          </Button>
+        }
+      >
+        The link may be old, or the page may have moved.
+      </EmptyState>
+    </Page>
   );
-};
-
-export default NotFound;
+}

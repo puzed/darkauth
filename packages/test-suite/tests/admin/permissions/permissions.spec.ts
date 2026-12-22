@@ -252,7 +252,7 @@ test.describe('Admin - Permissions Management', () => {
     await expect(page.getByRole('heading', { name: 'Permissions', exact: true })).toBeVisible();
 
     // Click create button
-    await page.getByRole('button', { name: /create permission/i }).click();
+    await page.getByRole('button', { name: 'New permission' }).click();
 
     // Fill in the form
     await page.getByLabel(/permission key/i).fill('ui:test:permission');
@@ -262,7 +262,7 @@ test.describe('Admin - Permissions Management', () => {
     await page.getByRole('button', { name: /create permission/i }).last().click();
 
     // Verify it appears in the table
-    await expect(page.locator('code', { hasText: 'ui:test:permission' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'ui:test:permission', exact: true })).toBeVisible();
   });
 
   test('Permissions appear on role edit page', async ({ page }) => {
@@ -274,11 +274,11 @@ test.describe('Admin - Permissions Management', () => {
       has: page.locator('td', { hasText: 'API Test Role' }),
     }).first();
     await expect(roleRow).toBeVisible();
-    await roleRow.locator('button', { hasText: 'API Test Role' }).click();
-    await expect(page.getByRole('heading', { name: 'Edit Role', exact: true })).toBeVisible();
+    await roleRow.getByRole('link', { name: 'API Test Role' }).click();
+    await expect(page.getByRole('heading', { name: 'API Test Role', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Permissions', exact: true })).toBeVisible();
-    await expect(page.locator('label', { hasText: 'api:test:read' })).toBeVisible();
-    await expect(page.locator('label', { hasText: 'api:test:write' })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: /api:test:read/ })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: /api:test:write/ })).toBeVisible();
   });
 
   test('Can toggle permissions on role edit page', async ({ page }) => {
@@ -288,21 +288,21 @@ test.describe('Admin - Permissions Management', () => {
     const roleRow = page.locator('tbody tr', {
       has: page.locator('td', { hasText: 'API Test Role' }),
     }).first();
-    await roleRow.locator('button', { hasText: 'API Test Role' }).click();
-    const permCheckbox = page.locator(`#permission-ui\\:test\\:permission`);
+    await roleRow.getByRole('link', { name: 'API Test Role' }).click();
+    const permCheckbox = page.getByRole('checkbox', { name: /ui:test:permission/ });
     await expect(permCheckbox).toBeVisible();
 
-    const wasChecked = (await permCheckbox.getAttribute('aria-checked')) === 'true';
+    const wasChecked = await permCheckbox.isChecked();
     await permCheckbox.click();
     await page.getByRole('button', { name: /save changes/i }).click();
-    await page.waitForURL('**/roles');
+    await expect(page.getByText('Role saved').first()).toBeVisible();
+    await page.goto(`${servers.adminUrl}/roles`);
 
     const roleRow2 = page.locator('tbody tr', {
       has: page.locator('td', { hasText: 'API Test Role' }),
     }).first();
-    await roleRow2.locator('button', { hasText: 'API Test Role' }).click();
-    const permCheckbox2 = page.locator(`#permission-ui\\:test\\:permission`);
-    const nowChecked = (await permCheckbox2.getAttribute('aria-checked')) === 'true';
-    expect(nowChecked).toBe(!wasChecked);
+    await roleRow2.getByRole('link', { name: 'API Test Role' }).click();
+    const permCheckbox2 = page.getByRole('checkbox', { name: /ui:test:permission/ });
+    await expect(permCheckbox2).toBeChecked({ checked: !wasChecked });
   });
 });

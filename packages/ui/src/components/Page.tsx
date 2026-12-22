@@ -9,11 +9,13 @@ export function Page({ children, narrow }: { children: ReactNode; narrow?: boole
 
 export function PageHeader({
   title,
+  count,
   description,
   actions,
   back,
 }: {
   title: ReactNode;
+  count?: number;
   description?: ReactNode;
   actions?: ReactNode;
   back?: ReactNode;
@@ -23,7 +25,10 @@ export function PageHeader({
     <header className={styles.header}>
       <div className={styles.heading}>
         {back && <div className={styles.back}>{back}</div>}
-        <h1>{title}</h1>
+        <div className={styles.titleRow}>
+          <h1>{title}</h1>
+          {count !== undefined && <span className={styles.count}>{count.toLocaleString()}</span>}
+        </div>
         {description && <p>{description}</p>}
       </div>
       {actions && <div className={styles.actions}>{actions}</div>}

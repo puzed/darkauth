@@ -104,17 +104,21 @@ export async function listFederationConnections(
   const totalRows = await (where
     ? context.db.select({ count: count() }).from(federationConnections).where(where)
     : context.db.select({ count: count() }).from(federationConnections));
-  const rows = await (where
-    ? context.db.select().from(federationConnections).where(where)
-    : context.db.select().from(federationConnections)
-  )
+  const rows = await context.db
+    .select({ connection: federationConnections, organizationName: organizations.name })
+    .from(federationConnections)
+    .leftJoin(organizations, eq(organizations.id, federationConnections.organizationId))
+    .where(where)
     .orderBy(sortFn(sortColumn), asc(federationConnections.name))
     .limit(limit)
     .offset(offset);
   const total = totalRows[0]?.count || 0;
   const totalPages = Math.ceil(total / limit);
   return {
-    connections: rows.map(redactConnection),
+    connections: rows.map(({ connection, organizationName }) => ({
+      ...redactConnection(connection),
+      organizationName,
+    })),
     pagination: {
       page,
       limit,

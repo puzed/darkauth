@@ -26,9 +26,9 @@ test.describe('Admin Audit Logs - List', () => {
     const admin = { email: FIXED_TEST_ADMIN.email, password: FIXED_TEST_ADMIN.password };
     await ensureAdminDashboard(page, servers, admin);
 
-    await page.getByRole('button', { name: /View All/i }).click();
+    await page.getByRole('link', { name: 'View all' }).click();
     await expect(page).toHaveURL(/\/audit(\?|$|\/?)/);
-    await expect(page.getByRole('heading', { name: 'Audit Logs' })).toBeVisible();
-    await expect(page.getByRole('table').getByText(/Admin Login/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Audit logs' })).toBeVisible();
+    await expect(page.getByRole('table').getByText(/Admin login/i).first()).toBeVisible();
   });
 });

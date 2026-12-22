@@ -29,20 +29,20 @@ test.describe('Admin - Users', () => {
     await ensureAdminDashboard(page, servers, admin);
     await page.click('a[href="/users"], button:has-text("Users")');
     await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible();
-    await expect(page.getByText('Manage user accounts and permissions')).toBeVisible();
+    await expect(page.getByText('People who can sign in to your apps.')).toBeVisible();
   });
 
   test('can add a user from Users tab', async ({ page }) => {
     const email = `playwright-user-${Date.now()}@example.com`;
     const name = 'Playwright User';
-    await page.getByRole('button', { name: 'Add User' }).click();
+    await page.getByRole('link', { name: 'Add user' }).first().click();
     await page.waitForURL('**/users/new', { timeout: 10000 });
-    await expect(page.getByRole('heading', { name: 'Create User', exact: true })).toBeVisible();
-    await page.fill('input#email, input[name="email"]', email);
-    await page.fill('input#name, input[name="name"]', name);
-    await page.getByRole('button', { name: 'Create personal' }).click();
-    await page.getByRole('button', { name: 'Create', exact: true }).click();
-    await expect(page.getByText('Temporary Password')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: 'Add user', exact: true })).toBeVisible();
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel(/^Name/).fill(name);
+    await page.getByRole('radio', { name: /Create a personal organization/ }).click();
+    await page.getByRole('button', { name: 'Add user' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 10000 });
     await page.getByRole('button', { name: 'Done' }).click();
     await page.goto(`${servers.adminUrl}/users`);
     await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible({ timeout: 15000 });
@@ -52,21 +52,19 @@ test.describe('Admin - Users', () => {
   test('can delete a user from Users tab', async ({ page }) => {
     const email = `playwright-user-del-${Date.now()}@example.com`;
     const name = 'Delete Me';
-    await page.getByRole('button', { name: 'Add User' }).click();
-    await page.fill('input#email, input[name="email"]', email);
-    await page.fill('input#name, input[name="name"]', name);
-    await page.getByRole('button', { name: 'Create personal' }).click();
-    await page.getByRole('button', { name: 'Create', exact: true }).click();
-    await expect(page.getByText('Temporary Password')).toBeVisible({ timeout: 10000 });
+    await page.getByRole('link', { name: 'Add user' }).first().click();
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel(/^Name/).fill(name);
+    await page.getByRole('radio', { name: /Create a personal organization/ }).click();
+    await page.getByRole('button', { name: 'Add user' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 10000 });
     await page.getByRole('button', { name: 'Done' }).click();
     await page.goto(`${servers.adminUrl}/users`);
     await expect(page.locator(`text=${email}`)).toBeVisible({ timeout: 15000 });
     const row = page.locator('table tr', { hasText: email }).first();
-    await row.locator('button[aria-label="Actions"]').click();
-    page.once('dialog', async (dialog) => {
-      await dialog.accept();
-    });
-    await page.click('div[role="menuitem"]:has-text("Delete User"), button:has-text("Delete User"), .text-destructive:has-text("Delete User")');
+    await row.getByRole('button', { name: /^Actions for/ }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete user' }).click();
     await expect(page.locator(`text=${email}`)).toHaveCount(0, { timeout: 10000 });
   });
 });

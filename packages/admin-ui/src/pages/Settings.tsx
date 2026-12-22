@@ -1,653 +1,360 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import PageHeader from "@/components/layout/page-header";
-import SettingRow from "@/components/settings/SettingRow";
-import SettingsAccordion from "@/components/settings/SettingsAccordion";
-import settingsStyles from "@/components/settings/SettingsAccordion.module.css";
-import SettingsSection from "@/components/settings/SettingsSection";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import {
+  ActionBar,
+  Alert,
+  Button,
+  Checkbox,
+  DetailList,
+  Field,
+  FieldGrid,
+  Form,
+  Input,
+  Page,
+  PageHeader,
+  PasswordInput,
+  Section,
+  SectionNav,
   Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { useToast } from "@/hooks/use-toast";
-import adminApiService, { type AdminSetting } from "@/services/api";
+  Textarea,
+  toast,
+} from "@DarkAuth/ui";
+import { type FormEvent, type ReactNode, useCallback, useState } from "react";
+import { useSearchParams } from "react-router";
+import PageStatus from "@/components/PageStatus";
+import { useResource } from "@/hooks/useResource";
+import { attempt, errorMessage } from "@/lib/attempt";
+import { formatDuration } from "@/lib/format";
+import adminApiService from "@/services/api";
+import styles from "./Settings.module.css";
+import {
+  isReadOnlySetting,
+  otherSettings,
+  type SettingField,
+  type SettingGroup,
+  settingSections,
+} from "./settingsCatalog";
 
-const PASSWORD_RESET_SETTINGS: AdminSetting[] = [
-  {
-    key: "users.password_reset_email_enabled",
-    name: "Enable email password reset",
-    type: "boolean",
-    category: "Users / Password Reset",
-    description: "Allow users to request password reset emails when SMTP sending is available.",
-    tags: ["users", "password-reset"],
-    defaultValue: false,
-    value: false,
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.password_reset_show_login_link",
-    name: "Show forgot-password link",
-    type: "boolean",
-    category: "Users / Password Reset",
-    description:
-      "Show the forgot-password link on the user sign-in page when password reset is enabled.",
-    tags: ["users", "password-reset"],
-    defaultValue: true,
-    value: true,
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.password_reset_token_ttl_minutes",
-    name: "Token TTL minutes",
-    type: "number",
-    category: "Users / Password Reset",
-    description: "How long password reset links remain valid, from 5 to 1440 minutes.",
-    tags: ["users", "password-reset"],
-    defaultValue: 30,
-    value: 30,
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.password_reset_request_cooldown_minutes",
-    name: "Request cooldown minutes",
-    type: "number",
-    category: "Users / Password Reset",
-    description: "Minimum time between reset emails for the same account, from 1 to 60 minutes.",
-    tags: ["users", "password-reset"],
-    defaultValue: 5,
-    value: 5,
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.password_reset_max_requests_per_hour",
-    name: "Max requests per hour",
-    type: "number",
-    category: "Users / Password Reset",
-    description: "Maximum reset email requests per account each hour, from 1 to 20.",
-    tags: ["users", "password-reset"],
-    defaultValue: 3,
-    value: 3,
-    secure: false,
-    updatedAt: "",
-  },
-];
+type Values = Map<string, unknown>;
+type Draft = Record<string, string | boolean>;
 
-const SCIM_SETTINGS: AdminSetting[] = [
-  {
-    key: "users.scim.only_provisioned_sign_in",
-    name: "Only SCIM users may sign in",
-    type: "boolean",
-    category: "Users / SCIM Policy",
-    description: "Allow sign-in only for users provisioned by SCIM.",
-    tags: ["users", "scim", "policy"],
-    defaultValue: false,
-    value: false,
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.scim.require_key_unlock_for_zk",
-    name: "Require key unlock for ZK clients",
-    type: "boolean",
-    category: "Users / SCIM Policy",
-    description: "Require SCIM-managed users to set up an encryption unlock method for ZK clients.",
-    tags: ["users", "scim", "policy"],
-    defaultValue: true,
-    value: true,
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.scim.allow_password_envelopes",
-    name: "Allow password unlock envelopes",
-    type: "boolean",
-    category: "Users / SCIM Policy",
-    description: "Let SCIM-managed users create password-based encryption unlock envelopes.",
-    tags: ["users", "scim", "key-management"],
-    defaultValue: true,
-    value: true,
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.scim.allow_passkey_prf_envelopes",
-    name: "Allow PRF passkey unlock",
-    type: "boolean",
-    category: "Users / SCIM Policy",
-    description: "Let SCIM-managed users create passkey PRF encryption unlock envelopes.",
-    tags: ["users", "scim", "key-management", "passkeys"],
-    defaultValue: true,
-    value: true,
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.scim.allow_trusted_device_approval",
-    name: "Allow trusted-device approval",
-    type: "boolean",
-    category: "Users / SCIM Policy",
-    description: "Let unlocked trusted devices approve encrypted key access on new browsers.",
-    tags: ["users", "scim", "key-management", "devices"],
-    defaultValue: true,
-    value: true,
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.scim.allow_session_unlock",
-    name: "Allow session unlock",
-    type: "boolean",
-    category: "Users / SCIM Policy",
-    description: "Browsers restore encryption keys across tabs until the sign-in ends.",
-    tags: ["users", "scim", "key-management", "sessions"],
-    defaultValue: true,
-    value: true,
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.scim.deprovision_action",
-    name: "Deprovision action",
-    type: "string",
-    category: "Users / SCIM Policy",
-    description: "Choose how SCIM delete or active=false affects DarkAuth users.",
-    tags: ["users", "scim", "deprovisioning"],
-    defaultValue: "suspend",
-    value: "suspend",
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.scim.unknown_group_policy",
-    name: "Unknown group policy",
-    type: "string",
-    category: "Users / SCIM Mapping",
-    description: "Choose what happens when SCIM sends a group without a mapping.",
-    tags: ["users", "scim", "mapping"],
-    defaultValue: "ignore",
-    value: "ignore",
-    secure: false,
-    updatedAt: "",
-  },
-  {
-    key: "users.scim.group_role_mappings",
-    name: "Group and role mappings",
-    type: "object",
-    category: "Users / SCIM Mapping",
-    description:
-      "Map SCIM group display names or external IDs to DarkAuth groups, roles, or organizations.",
-    tags: ["users", "scim", "mapping"],
-    defaultValue: { mappings: [] },
-    value: { mappings: [] },
-    secure: false,
-    updatedAt: "",
-  },
-];
+const unitSeconds: Record<string, number> = { minutes: 60, seconds: 1 };
 
-const LOCAL_SETTINGS: AdminSetting[] = [...PASSWORD_RESET_SETTINGS, ...SCIM_SETTINGS];
-
-const NUMBER_LIMITS: Record<string, { min: number; max: number }> = {
-  "users.password_reset_token_ttl_minutes": { min: 5, max: 1440 },
-  "users.password_reset_request_cooldown_minutes": { min: 1, max: 60 },
-  "users.password_reset_max_requests_per_hour": { min: 1, max: 20 },
-};
-
-const ENUM_OPTIONS: Record<string, Array<{ value: string; label: string }>> = {
-  "users.scim.deprovision_action": [
-    { value: "suspend", label: "Suspend user" },
-    { value: "delete", label: "Delete user" },
-  ],
-  "users.scim.unknown_group_policy": [
-    { value: "ignore", label: "Ignore group" },
-    { value: "create", label: "Create group" },
-    { value: "reject", label: "Reject update" },
-  ],
-};
-
-function withLocalSettings(settings: AdminSetting[]): AdminSetting[] {
-  const byKey = new Map(settings.map((setting) => [setting.key, setting]));
-  return [
-    ...settings.map((setting) => {
-      const fallback = LOCAL_SETTINGS.find((item) => item.key === setting.key);
-      return fallback
-        ? {
-            ...fallback,
-            ...setting,
-            name: setting.name || fallback.name,
-            type: setting.type || fallback.type,
-            category: setting.category || fallback.category,
-            description: setting.description || fallback.description,
-            tags: setting.tags || fallback.tags,
-            defaultValue: setting.defaultValue ?? fallback.defaultValue,
-          }
-        : setting;
-    }),
-    ...LOCAL_SETTINGS.filter((setting) => !byKey.has(setting.key)),
-  ];
+function draftValue(field: SettingField, values: Values): string | boolean {
+  const value = values.get(field.key) ?? field.fallback;
+  if (field.kind === "boolean") return value === true;
+  if (field.kind === "json") return JSON.stringify(value ?? {}, null, 2);
+  return String(value ?? "");
 }
 
-function toLabel(key: string, name?: string | null) {
-  if (name?.trim()) return name;
-  return key.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase());
-}
-
-function inferType(s: AdminSetting): "string" | "number" | "boolean" | "object" {
-  if (s.type) {
-    const t = s.type.toLowerCase();
-    if (t === "string") return "string";
-    if (t === "number") return "number";
-    if (t === "boolean") return "boolean";
-    if (t === "object") return "object";
+function parseValue(field: SettingField, value: string | boolean): unknown {
+  if (typeof value === "boolean") return value;
+  if (field.kind === "json") {
+    try {
+      return JSON.parse(value);
+    } catch {
+      throw new Error(`${field.label} is not valid JSON.`);
+    }
   }
-  const v = s.value;
-  if (typeof v === "boolean") return "boolean";
-  if (typeof v === "number") return "number";
-  if (typeof v === "string") return "string";
-  return "object";
+  if (field.kind !== "number") return value;
+  const number = Number(value);
+  const { min = 0, max = Number.MAX_SAFE_INTEGER } = field;
+  if (!value.trim() || !Number.isInteger(number) || number < min || number > max) {
+    throw new Error(
+      field.max
+        ? `${field.label} must be a whole number from ${min} to ${max}.`
+        : `${field.label} must be a whole number.`
+    );
+  }
+  return number;
 }
 
-export default function Settings() {
-  const { toast } = useToast();
-  const [adminRole, setAdminRole] = useState<"read" | "write">("read");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [settings, setSettings] = useState<AdminSetting[]>([]);
-  const [drafts, setDrafts] = useState<Record<string, unknown>>({});
-  const [editOpen, setEditOpen] = useState(false);
-  const [editing, setEditing] = useState<AdminSetting | null>(null);
-  const [editJson, setEditJson] = useState<string>("");
-  const [editSaving, setEditSaving] = useState(false);
+function groupNumbers(fields: SettingField[]): SettingField[][] {
+  const groups: SettingField[][] = [];
+  for (const field of fields) {
+    const last = groups.at(-1);
+    if (field.kind === "number" && last?.[0].kind === "number") last.push(field);
+    else groups.push([field]);
+  }
+  return groups;
+}
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [settingsResponse, sessionResponse] = await Promise.all([
-        adminApiService.getSettings(),
-        adminApiService.getAdminSession(),
-      ]);
-      const settings = withLocalSettings(settingsResponse.settings);
-      setAdminRole(sessionResponse.role || "read");
-      setSettings(settings);
-      const d: Record<string, unknown> = {};
-      for (const s of settings) {
-        const t = inferType(s);
-        if (t === "object") d[s.key] = JSON.stringify(s.value, null, 2);
-        else d[s.key] = s.value as unknown;
-      }
-      setDrafts(d);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load settings");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+function numberHint(field: SettingField, value: string): string | undefined {
+  const seconds = Number(value) * (unitSeconds[field.unit ?? ""] ?? 0);
+  if (seconds < 7200) return field.hint;
+  return [formatDuration(seconds), field.hint].filter(Boolean).join(". ");
+}
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const groups = useMemo(() => {
-    const outer = new Map<string, Map<string, AdminSetting[]>>();
-    for (const s of settings) {
-      const cat = s.category || "Other";
-      const parts = cat.split("/").map((p) => p.trim());
-      const top = parts[0] || "Other";
-      const sub = parts.slice(1).join(" / ") || "General";
-      if (!outer.has(top)) outer.set(top, new Map());
-      let inner = outer.get(top);
-      if (!inner) {
-        inner = new Map();
-        outer.set(top, inner);
-      }
-      const list = inner.get(sub) ?? [];
-      list.push(s);
-      inner.set(sub, list);
-    }
-    return Array.from(outer.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(
-        ([top, inner]) =>
-          [top, Array.from(inner.entries()).sort((a, b) => a[0].localeCompare(b[0]))] as const
-      );
-  }, [settings]);
-
-  const save = async (s: AdminSetting) => {
-    const t = inferType(s);
-    try {
-      setSavingKey(s.key);
-      let val: unknown = drafts[s.key];
-      if (t === "number") {
-        const num = typeof val === "string" ? Number(val) : (val as number);
-        if (Number.isNaN(num)) throw new Error("Invalid number");
-        val = num;
-      } else if (t === "boolean") {
-        val = Boolean(val);
-      } else if (t === "object") {
-        if (typeof val !== "string") val = JSON.stringify(val);
-        val = JSON.parse(val as string);
-      } else if (t === "string") {
-        val = String(val ?? "");
-      }
-      await adminApiService.updateSetting(s.key, val);
-      toast({ title: "Saved", description: s.key });
-    } catch (e) {
-      toast({
-        title: "Error",
-        description: e instanceof Error ? e.message : "Failed to save",
-        variant: "destructive",
-      });
-      return;
-    } finally {
-      setSavingKey(null);
-    }
-  };
-
-  const smtpUnavailable = useMemo(() => {
-    const readString = (key: string) => {
-      const v = drafts[key];
-      return typeof v === "string" ? v.trim() : "";
-    };
-    const portRaw = drafts["email.smtp.port"];
-    const port =
-      typeof portRaw === "number" ? portRaw : typeof portRaw === "string" ? Number(portRaw) : 0;
-    const values = {
-      from: readString("email.from"),
-      transport: readString("email.transport"),
-      host: readString("email.smtp.host"),
-      user: readString("email.smtp.user"),
-      password: readString("email.smtp.password"),
-      port,
-    };
+function SettingControl({
+  field,
+  value,
+  onChange,
+  disabled,
+}: {
+  field: SettingField;
+  value: string | boolean;
+  onChange: (value: string | boolean) => void;
+  disabled: boolean;
+}) {
+  if (field.kind === "boolean") {
     return (
-      drafts["email.smtp.enabled"] !== true ||
-      !values.from ||
-      values.transport !== "smtp" ||
-      !values.host ||
-      !values.user ||
-      !values.password ||
-      !Number.isInteger(values.port) ||
-      values.port < 1 ||
-      values.port > 65535
+      <Checkbox
+        label={field.label}
+        hint={field.hint}
+        checked={value === true}
+        disabled={disabled}
+        onCheckedChange={onChange}
+      />
     );
-  }, [drafts]);
+  }
+  const text = String(value);
+  if (field.kind === "number") {
+    return (
+      <Field
+        label={field.unit ? `${field.label} (${field.unit})` : field.label}
+        hint={numberHint(field, text)}
+        className={styles.number}
+      >
+        <Input
+          type="number"
+          min={field.min}
+          max={field.max}
+          value={text}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={disabled}
+        />
+      </Field>
+    );
+  }
+  if (field.kind === "choice") {
+    const options = field.options ?? [];
+    return (
+      <Field label={field.label} hint={field.hint}>
+        <Select
+          value={text}
+          onValueChange={onChange}
+          disabled={disabled}
+          options={
+            text && !options.some((option) => option.value === text)
+              ? [...options, { value: text, label: text }]
+              : options
+          }
+        />
+      </Field>
+    );
+  }
+  if (field.kind === "json") {
+    return (
+      <Field label={field.label} hint={field.hint}>
+        <Textarea
+          rows={Math.min(16, text.split("\n").length + 1)}
+          value={text}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={disabled}
+          spellCheck={false}
+          className={styles.code}
+        />
+      </Field>
+    );
+  }
+  return (
+    <Field label={field.label} hint={field.hint}>
+      {field.kind === "password" ? (
+        <PasswordInput
+          value={text}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={disabled}
+          autoComplete="new-password"
+        />
+      ) : (
+        <Input
+          value={text}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={disabled}
+        />
+      )}
+    </Field>
+  );
+}
 
-  const sendTestEmail = async () => {
+function SettingsGroup({
+  group,
+  values,
+  readOnly,
+  onSaved,
+  children,
+}: {
+  group: SettingGroup;
+  values: Values;
+  readOnly: boolean;
+  onSaved: () => Promise<void>;
+  children?: ReactNode;
+}) {
+  const [edits, setEdits] = useState<Draft>({});
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const changed = group.fields.filter(
+    (field) => field.key in edits && edits[field.key] !== draftValue(field, values)
+  );
+
+  const renderField = (field: SettingField) => (
+    <SettingControl
+      key={field.key}
+      field={field}
+      value={edits[field.key] ?? draftValue(field, values)}
+      onChange={(value) => setEdits((current) => ({ ...current, [field.key]: value }))}
+      disabled={readOnly || saving}
+    />
+  );
+
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
     try {
-      await adminApiService.sendSettingsTestEmail();
-      toast({ title: "Sent", description: "Test email sent to your admin address" });
-    } catch (e) {
-      toast({
-        title: "Error",
-        description: e instanceof Error ? e.message : "Failed to send test email",
-        variant: "destructive",
-      });
+      const updates = changed
+        .map((field) => ({
+          key: field.key,
+          value: parseValue(field, edits[field.key] ?? ""),
+        }))
+        .sort((a, b) => Number(a.value === true) - Number(b.value === true));
+      for (const update of updates) {
+        await adminApiService.updateSetting(update.key, update.value);
+      }
+      toast({ title: `${group.title} saved`, tone: "success" });
+      await onSaved();
+      setEdits({});
+    } catch (saveError) {
+      setError(errorMessage(saveError));
+      await onSaved();
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <div className={settingsStyles.pageContainer}>
-      <PageHeader
-        title="Settings"
-        subtitle="Configure your application settings organized by category"
-      />
-
-      {error && (
-        <div className={settingsStyles.errorAlert}>
-          <div className={settingsStyles.errorIcon}>⚠️</div>
-          <div>{error}</div>
-        </div>
-      )}
-
-      {loading ? (
-        <div className={settingsStyles.loadingContainer}>
-          <div className={settingsStyles.loadingSpinner}></div>
-          <div>Loading settings...</div>
-        </div>
-      ) : (
-        <SettingsAccordion defaultValue={groups[0]?.[0]}>
-          {groups.map(([top, inner]) => (
-            <SettingsSection key={top} value={top} title={top}>
-              <div className={settingsStyles.inner}>
-                {top === "Email" && (
-                  <div className={settingsStyles.rows}>
-                    <SettingRow
-                      label="Email verification flow"
-                      description="Send a test email to check if your SMTP settings are working"
-                      right={
-                        <Button
-                          onClick={sendTestEmail}
-                          disabled={adminRole === "read" || smtpUnavailable}
-                        >
-                          Send test email
-                        </Button>
-                      }
-                    />
-                  </div>
-                )}
-                {inner.map(([sub, items]) => (
-                  <div key={sub}>
-                    {sub !== "General" && <div className={settingsStyles.subHeading}>{sub}</div>}
-                    <div className={settingsStyles.rows}>
-                      {items
-                        .slice()
-                        .sort((a, b) =>
-                          toLabel(a.key, a.name).localeCompare(toLabel(b.key, b.name))
-                        )
-                        .map((s) => {
-                          const t = inferType(s);
-                          const label = toLabel(s.key, s.name);
-                          const enablePasswordResetBlocked =
-                            s.key === "users.password_reset_email_enabled" &&
-                            smtpUnavailable &&
-                            !drafts[s.key];
-                          const disabled =
-                            adminRole === "read" ||
-                            savingKey === s.key ||
-                            (s.secure && s.value === "[REDACTED]") ||
-                            enablePasswordResetBlocked;
-                          const isObject = t === "object";
-                          const enumOptions = ENUM_OPTIONS[s.key];
-                          const atDefault = isObject
-                            ? JSON.stringify(s.value) === JSON.stringify(s.defaultValue)
-                            : false;
-                          return (
-                            <SettingRow
-                              key={s.key}
-                              label={label}
-                              description={
-                                enablePasswordResetBlocked
-                                  ? "Complete and enable SMTP settings before enabling email password reset."
-                                  : s.description || undefined
-                              }
-                              className={savingKey === s.key ? settingsStyles.saving : undefined}
-                              right={
-                                t === "boolean" ? (
-                                  <Checkbox
-                                    checked={Boolean(drafts[s.key])}
-                                    onCheckedChange={(v) => {
-                                      setDrafts((d) => ({ ...d, [s.key]: !!v }));
-                                      adminApiService
-                                        .updateSetting(s.key, !!v)
-                                        .then(() => toast({ title: "Saved", description: s.key }))
-                                        .catch((e) => {
-                                          setDrafts((d) => ({ ...d, [s.key]: s.value }));
-                                          toast({
-                                            title: "Error",
-                                            description:
-                                              e instanceof Error ? e.message : "Failed to save",
-                                            variant: "destructive",
-                                          });
-                                        });
-                                    }}
-                                    disabled={disabled}
-                                  />
-                                ) : t === "number" ? (
-                                  <Input
-                                    type="number"
-                                    min={NUMBER_LIMITS[s.key]?.min}
-                                    max={NUMBER_LIMITS[s.key]?.max}
-                                    value={String(drafts[s.key] ?? "")}
-                                    onChange={(e) =>
-                                      setDrafts((d) => ({ ...d, [s.key]: e.target.value }))
-                                    }
-                                    onBlur={() => save(s)}
-                                    disabled={disabled}
-                                  />
-                                ) : enumOptions ? (
-                                  <Select
-                                    value={String(drafts[s.key] ?? s.defaultValue ?? "")}
-                                    onValueChange={(value) => {
-                                      setDrafts((d) => ({ ...d, [s.key]: value }));
-                                      adminApiService
-                                        .updateSetting(s.key, value)
-                                        .then(() => toast({ title: "Saved", description: s.key }))
-                                        .catch((e) => {
-                                          setDrafts((d) => ({ ...d, [s.key]: s.value }));
-                                          toast({
-                                            title: "Error",
-                                            description:
-                                              e instanceof Error ? e.message : "Failed to save",
-                                            variant: "destructive",
-                                          });
-                                        });
-                                    }}
-                                    disabled={disabled}
-                                  >
-                                    <SelectTrigger>
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {enumOptions.map((option) => (
-                                        <SelectItem key={option.value} value={option.value}>
-                                          {option.label}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
-                                ) : t === "string" ? (
-                                  <Input
-                                    value={String(drafts[s.key] ?? "")}
-                                    onChange={(e) =>
-                                      setDrafts((d) => ({ ...d, [s.key]: e.target.value }))
-                                    }
-                                    onBlur={() => save(s)}
-                                    disabled={disabled}
-                                  />
-                                ) : (
-                                  <div className={settingsStyles.actions}>
-                                    <Button
-                                      variant="outline"
-                                      onClick={() => {
-                                        setEditing(s);
-                                        setEditJson(JSON.stringify(s.value, null, 2));
-                                        setEditOpen(true);
-                                      }}
-                                      disabled={disabled}
-                                    >
-                                      Edit
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      onClick={async () => {
-                                        try {
-                                          setSavingKey(s.key);
-                                          await adminApiService.updateSetting(
-                                            s.key,
-                                            s.defaultValue
-                                          );
-                                          toast({ title: "Reset", description: s.key });
-                                          await load();
-                                        } catch (e) {
-                                          toast({
-                                            title: "Error",
-                                            description:
-                                              e instanceof Error ? e.message : "Failed to reset",
-                                            variant: "destructive",
-                                          });
-                                        } finally {
-                                          setSavingKey(null);
-                                        }
-                                      }}
-                                      disabled={disabled || atDefault}
-                                    >
-                                      Reset
-                                    </Button>
-                                  </div>
-                                )
-                              }
-                            />
-                          );
-                        })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </SettingsSection>
-          ))}
-        </SettingsAccordion>
-      )}
-      <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className={settingsStyles.dialogContent}>
-          <DialogHeader>
-            <DialogTitle>Edit JSON</DialogTitle>
-            <DialogDescription>{editing?.key}</DialogDescription>
-          </DialogHeader>
-          <Textarea
-            rows={16}
-            value={editJson}
-            onChange={(e) => setEditJson(e.target.value)}
-            disabled={editSaving}
-          />
-          <div className={settingsStyles.dialogActions}>
-            <Button variant="outline" onClick={() => setEditOpen(false)} disabled={editSaving}>
-              Cancel
+    <Section title={group.title} description={group.description}>
+      <Form onSubmit={save}>
+        {error && <Alert tone="danger">{error}</Alert>}
+        {groupNumbers(group.fields).map((fields) =>
+          fields.length > 1 ? (
+            <FieldGrid key={fields[0].key}>{fields.map(renderField)}</FieldGrid>
+          ) : (
+            fields.map(renderField)
+          )
+        )}
+        {!readOnly && (
+          <ActionBar>
+            {children}
+            <Button type="submit" loading={saving} disabled={changed.length === 0}>
+              Save changes
             </Button>
-            <Button
-              onClick={async () => {
-                if (!editing) return;
-                try {
-                  setEditSaving(true);
-                  const parsed = JSON.parse(editJson);
-                  await adminApiService.updateSetting(editing.key, parsed);
-                  setEditOpen(false);
-                  toast({ title: "Saved", description: editing.key });
-                  await load();
-                } catch (e) {
-                  toast({
-                    title: "Error",
-                    description: e instanceof Error ? e.message : "Invalid JSON",
-                    variant: "destructive",
-                  });
-                } finally {
-                  setEditSaving(false);
-                }
-              }}
-              disabled={editSaving}
-            >
-              Save
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </div>
+          </ActionBar>
+        )}
+      </Form>
+    </Section>
+  );
+}
+
+export default function Settings() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [sendingTest, setSendingTest] = useState(false);
+  const load = useCallback(async () => {
+    const [{ settings }, session] = await Promise.all([
+      adminApiService.getSettings(),
+      adminApiService.getAdminSession(),
+    ]);
+    return { settings, readOnly: session.role !== "write" };
+  }, []);
+  const { data, error, reload } = useResource(load);
+
+  if (!data) return <PageStatus title="Settings" error={error} onRetry={reload} />;
+  const { settings, readOnly } = data;
+  const values: Values = new Map(settings.map((setting) => [setting.key, setting.value]));
+
+  const others = otherSettings(settings);
+  const fixed = settings.filter(isReadOnlySetting);
+  const sections = [
+    ...settingSections.map((section) => ({
+      ...section,
+      groups: section.groups
+        .map((group) => ({
+          ...group,
+          fields: group.fields.filter(
+            (field) => values.has(field.key) || field.fallback !== undefined
+          ),
+        }))
+        .filter((group) => group.fields.length > 0),
+    })),
+    ...(others.length > 0 || fixed.length > 0
+      ? [
+          {
+            value: "other",
+            label: "Other",
+            groups: others.length > 0 ? [{ title: "Other settings", fields: others }] : [],
+          },
+        ]
+      : []),
+  ].filter((section) => section.groups.length > 0 || section.value === "other");
+  const active =
+    sections.find((section) => section.value === searchParams.get("section")) ?? sections[0];
+
+  const sendTestEmail = async () => {
+    setSendingTest(true);
+    await attempt(() => adminApiService.sendSettingsTestEmail(), {
+      success: "Test email sent to your admin address",
+      failure: "Unable to send the test email",
+    });
+    setSendingTest(false);
+  };
+
+  return (
+    <Page>
+      <PageHeader title="Settings" description="How this server signs people in." />
+      {readOnly && (
+        <Alert tone="info">You have read-only access, so you cannot change these.</Alert>
+      )}
+      <SectionNav
+        label="Settings sections"
+        value={active?.value ?? "accounts"}
+        onValueChange={(section) => setSearchParams({ section }, { replace: true })}
+        items={sections.map(({ value, label }) => ({ value, label }))}
+      >
+        {active?.groups.map((group) => (
+          <SettingsGroup
+            key={`${active.value}-${group.title}`}
+            group={group}
+            values={values}
+            readOnly={readOnly}
+            onSaved={reload}
+          >
+            {active.value === "email" && (
+              <Button
+                variant="secondary"
+                onClick={sendTestEmail}
+                loading={sendingTest}
+                disabled={values.get("email.smtp.enabled") !== true}
+              >
+                Send test email
+              </Button>
+            )}
+          </SettingsGroup>
+        ))}
+        {active?.value === "other" && fixed.length > 0 && (
+          <Section title="Set by the server" description="These cannot be changed here.">
+            <DetailList
+              items={fixed.map((setting) => ({
+                label: setting.name?.trim() || setting.key,
+                value: setting.key.endsWith("_seconds")
+                  ? formatDuration(Number(setting.value))
+                  : typeof setting.value === "boolean"
+                    ? setting.value
+                      ? "On"
+                      : "Off"
+                    : String(setting.value),
+              }))}
+            />
+          </Section>
+        )}
+      </SectionNav>
+    </Page>
   );
 }

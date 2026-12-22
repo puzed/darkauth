@@ -40,5 +40,12 @@
 }
 
 .content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--da-space-6);
   padding-top: var(--da-space-6);
+}
+
+.content[hidden] {
+  display: none;
 }

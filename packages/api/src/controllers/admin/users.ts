@@ -9,7 +9,7 @@ import {
   listSearchQuerySchema,
 } from "./listQueryBounds.ts";
 
-const UserSchema = z.object({
+export const UserSchema = z.object({
   sub: z.string(),
   email: z.string().email().nullable().optional(),
   name: z.string().nullable().optional(),

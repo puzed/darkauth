@@ -63,11 +63,11 @@ test.describe('Admin - Organizations', () => {
     await page.click('a[href="/organizations"]');
     await expect(page.getByRole('heading', { name: 'Organizations', exact: true })).toBeVisible();
     const organizationRow = page
-      .locator('tbody tr', { has: page.locator('code', { hasText: organization.slug }) })
+      .locator('tbody tr', { has: page.getByText(organization.slug, { exact: true }) })
       .first();
     await expect(organizationRow).toBeVisible();
-    await organizationRow.locator('button', { hasText: organization.name }).click();
-    await expect(page.getByRole('heading', { name: 'Manage Organization', exact: true })).toBeVisible();
+    await organizationRow.getByRole('link', { name: organization.name }).click();
+    await expect(page.getByRole('heading', { name: organization.name, exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
   });
 

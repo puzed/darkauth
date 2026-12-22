@@ -1,9 +1,9 @@
-const levelMethod: Record<string, keyof Console> = {
+const levelMethod = {
   error: "error",
   warn: "warn",
   info: "info",
   debug: "debug",
-};
+} as const;
 
 type LogLevel = keyof typeof levelMethod;
 type LogDetail = unknown;
@@ -26,7 +26,6 @@ function serialize(detail: LogDetail) {
 }
 
 function emit(level: LogLevel, detail?: LogDetail, message?: string) {
-  const method = levelMethod[level] || "log";
   const payload: Record<string, unknown> = {
     level,
     timestamp: new Date().toISOString(),
@@ -34,7 +33,7 @@ function emit(level: LogLevel, detail?: LogDetail, message?: string) {
   if (message) payload.message = message;
   const extra = serialize(detail);
   if (extra && typeof extra === "object") Object.assign(payload, extra);
-  (console[method] || console.log).call(console, JSON.stringify(payload));
+  console[levelMethod[level]](JSON.stringify(payload));
 }
 
 export const logger = {

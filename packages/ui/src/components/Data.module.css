@@ -54,6 +54,39 @@
   text-align: right;
 }
 
+.details dd a {
+  color: var(--da-color-action);
+}
+
+.table td a {
+  color: var(--da-color-text);
+  font-weight: var(--da-font-weight-medium);
+  text-decoration: none;
+}
+
+.table td a:hover {
+  text-decoration: underline;
+}
+
+.cellText {
+  display: grid;
+  min-width: 10rem;
+  max-width: 24rem;
+}
+
+.cellText > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cellTitle {
+  font-weight: var(--da-font-weight-medium);
+}
+
+.cellDetail {
+  color: var(--da-color-text-muted);
+}
+
 .sort {
   display: inline-flex;
   align-items: center;

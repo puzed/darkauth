@@ -83,6 +83,7 @@ const ConnectionResponseSchema = z.object({
   type: z.literal("oidc"),
   protocol: z.string(),
   organizationId: z.string().uuid(),
+  organizationName: z.string().nullable().optional(),
   name: z.string(),
   issuer: z.string(),
   clientId: z.string(),

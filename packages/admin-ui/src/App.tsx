@@ -1,11 +1,8 @@
-import { LoadingScreen } from "@DarkAuth/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { ConfirmProvider, LoadingScreen, Toaster } from "@DarkAuth/ui";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
-import { AdminLayout } from "@/components/AdminLayout";
-import { DashboardLayout } from "@/components/dashboard-layout";
+import AdminShell from "@/components/AdminShell";
 import AdminLogin from "@/components/Login";
-import { Toaster } from "@/components/ui/toaster";
 import adminApiService from "@/services/api";
 import authService from "@/services/auth";
 import { logger } from "@/services/logger";
@@ -31,7 +28,6 @@ import OrganizationEdit from "./pages/OrganizationEdit";
 import OrganizationFederationSetup from "./pages/OrganizationFederationSetup";
 import Organizations from "./pages/Organizations";
 import Permissions from "./pages/Permissions";
-import Preview from "./pages/Preview";
 import ResetPassword from "./pages/ResetPassword";
 import RoleCreate from "./pages/RoleCreate";
 import RoleEdit from "./pages/RoleEdit";
@@ -42,7 +38,14 @@ import UserCreate from "./pages/UserCreate";
 import UserEdit from "./pages/UserEdit";
 import Users from "./pages/Users";
 
-const queryClient = new QueryClient();
+function Providers({ children }: { children: ReactNode }) {
+  return (
+    <BrowserRouter>
+      <ConfirmProvider>{children}</ConfirmProvider>
+      <Toaster />
+    </BrowserRouter>
+  );
+}
 
 interface AdminSessionData {
   adminId: string;
@@ -50,7 +53,6 @@ interface AdminSessionData {
   email?: string;
   role: "read" | "write";
   sessionKey?: string;
-  exportKey?: string;
   passwordResetRequired?: boolean;
   otpRequired?: boolean;
   otpVerified?: boolean;
@@ -134,324 +136,90 @@ const App = () => {
 
   if (!adminSession) {
     return (
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/otp" element={<Navigate to="/" replace />} />
-            <Route path="/preview" element={<Preview />} />
-            <Route
-              path="/install"
-              element={
-                <AdminLayout>
-                  <Install />
-                </AdminLayout>
-              }
-            />
-            <Route
-              path="/error"
-              element={
-                <AdminLayout>
-                  <ErrorPage />
-                </AdminLayout>
-              }
-            />
-            <Route
-              path="/"
-              element={
-                <AdminLayout>
-                  <AdminLogin onLogin={handleLogin} />
-                </AdminLayout>
-              }
-            />
-            <Route
-              path="*"
-              element={
-                <AdminLayout>
-                  <Navigate to="/" replace />
-                </AdminLayout>
-              }
-            />
-          </Routes>
-          <AdminLayout>
-            <Toaster />
-          </AdminLayout>
-        </BrowserRouter>
-      </QueryClientProvider>
+      <Providers>
+        <Routes>
+          <Route path="/install" element={<Install />} />
+          <Route path="/error" element={<ErrorPage />} />
+          <Route path="/" element={<AdminLogin onLogin={handleLogin} />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Providers>
     );
   }
 
   if (adminSession.passwordResetRequired) {
     return (
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <AdminLayout>
-            <Routes>
-              <Route path="/reset-password" element={<ResetPassword />} />
-              <Route path="/error" element={<ErrorPage />} />
-              <Route path="*" element={<Navigate to="/reset-password" replace />} />
-            </Routes>
-            <Toaster />
-          </AdminLayout>
-        </BrowserRouter>
-      </QueryClientProvider>
+      <Providers>
+        <Routes>
+          <Route path="/reset-password" element={<ResetPassword forced />} />
+          <Route path="/error" element={<ErrorPage />} />
+          <Route path="*" element={<Navigate to="/reset-password" replace />} />
+        </Routes>
+      </Providers>
     );
   }
 
   if (adminSession.otpRequired && !adminSession.otpVerified) {
     return (
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <AdminLayout>
-            <Routes>
-              <Route path="/otp" element={<AdminOtp />} />
-              <Route path="/error" element={<ErrorPage />} />
-              <Route path="*" element={<Navigate to="/otp" replace />} />
-            </Routes>
-            <Toaster />
-          </AdminLayout>
-        </BrowserRouter>
-      </QueryClientProvider>
+      <Providers>
+        <Routes>
+          <Route path="/otp" element={<AdminOtp />} />
+          <Route path="/error" element={<ErrorPage />} />
+          <Route path="*" element={<Navigate to="/otp" replace />} />
+        </Routes>
+      </Providers>
     );
   }
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AdminLayout>
-          <Routes>
-            <Route path="/preview" element={<Preview />} />
-            <Route
-              path="/"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <Dashboard />
-                </DashboardLayout>
-              }
+    <Providers>
+      <Routes>
+        <Route path="/error" element={<ErrorPage />} />
+        <Route
+          element={
+            <AdminShell
+              name={adminSession.name}
+              email={adminSession.email}
+              onLogout={handleLogout}
             />
-            <Route
-              path="/otp"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <AdminOtp />
-                </DashboardLayout>
-              }
-            />
-            <Route path="/reset-password" element={<ResetPassword />} />
-            <Route path="/error" element={<ErrorPage />} />
-            <Route
-              path="/users"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <Users />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/users/new"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <UserCreate />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/users/:sub"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <UserEdit />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/organizations"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <Organizations />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/organizations/new"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <OrganizationCreate />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/organizations/:organizationId"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <OrganizationEdit />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/organizations/:organizationId/federation/:connectionId"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <OrganizationFederationSetup />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/roles"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <Roles />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/roles/new"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <RoleCreate />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/roles/:roleId"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <RoleEdit />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/permissions"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <Permissions />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/clients"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <Clients />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/clients/new"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <ClientEdit mode="create" />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/clients/:clientId"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <ClientEdit />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/federation"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <FederationConnections />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/scim"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <ScimTokens />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/keys"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <Keys />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/changelog"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <Changelog />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/audit"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <AuditLogs />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/audit/:id"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <AuditLogDetail />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/settings"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <Settings />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/branding"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <Branding />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/settings/admin-users"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <AdminUsers />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/settings/email-templates"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <EmailTemplates />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/settings/admin-users/new"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <AdminUserCreate />
-                </DashboardLayout>
-              }
-            />
-            <Route
-              path="/settings/admin-users/:id/edit"
-              element={
-                <DashboardLayout adminSession={adminSession} onLogout={handleLogout}>
-                  <AdminUserEdit />
-                </DashboardLayout>
-              }
-            />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-          <Toaster />
-        </AdminLayout>
-      </BrowserRouter>
-    </QueryClientProvider>
+          }
+        >
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/otp" element={<AdminOtp />} />
+          <Route path="/users" element={<Users />} />
+          <Route path="/users/new" element={<UserCreate />} />
+          <Route path="/users/:sub" element={<UserEdit />} />
+          <Route path="/organizations" element={<Organizations />} />
+          <Route path="/organizations/new" element={<OrganizationCreate />} />
+          <Route path="/organizations/:organizationId" element={<OrganizationEdit />} />
+          <Route
+            path="/organizations/:organizationId/federation/:connectionId"
+            element={<OrganizationFederationSetup />}
+          />
+          <Route path="/roles" element={<Roles />} />
+          <Route path="/roles/new" element={<RoleCreate />} />
+          <Route path="/roles/:roleId" element={<RoleEdit />} />
+          <Route path="/permissions" element={<Permissions />} />
+          <Route path="/clients" element={<Clients />} />
+          <Route path="/clients/new" element={<ClientEdit mode="create" />} />
+          <Route path="/clients/:clientId" element={<ClientEdit />} />
+          <Route path="/federation" element={<FederationConnections />} />
+          <Route path="/scim" element={<ScimTokens />} />
+          <Route path="/keys" element={<Keys />} />
+          <Route path="/changelog" element={<Changelog />} />
+          <Route path="/audit" element={<AuditLogs />} />
+          <Route path="/audit/:id" element={<AuditLogDetail />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/branding" element={<Branding />} />
+          <Route path="/settings/admin-users" element={<AdminUsers />} />
+          <Route path="/settings/email-templates" element={<EmailTemplates />} />
+          <Route path="/settings/admin-users/new" element={<AdminUserCreate />} />
+          <Route path="/settings/admin-users/:id/edit" element={<AdminUserEdit />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </Providers>
   );
 };
 

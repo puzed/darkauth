@@ -1,95 +1,64 @@
-import { useState } from "react";
-import { useNavigate } from "react-router";
-import ErrorBanner from "@/components/feedback/error-banner";
-import CheckboxRow from "@/components/form/checkbox-row";
-import FormActions from "@/components/layout/form-actions";
-import { FormField, FormGrid } from "@/components/layout/form-grid";
-import PageHeader from "@/components/layout/page-header";
-import Stack from "@/components/layout/stack";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { ActionBar, Alert, Button, Form, Page, PageHeader, Section, toast } from "@DarkAuth/ui";
+import { type FormEvent, useState } from "react";
+import { Link, useNavigate } from "react-router";
+import BackLink from "@/components/BackLink";
+import OrganizationFields, { type OrganizationDraft } from "@/components/OrganizationFields";
+import { errorMessage } from "@/lib/attempt";
 import adminApiService from "@/services/api";
 
 export default function OrganizationCreate() {
   const navigate = useNavigate();
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
+  const [draft, setDraft] = useState<OrganizationDraft>({ name: "", slug: "", forceOtp: false });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [forceOtp, setForceOtp] = useState(false);
 
-  const create = async () => {
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!draft.name.trim()) {
+      setError("Enter a name for this organization.");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
     try {
-      setSubmitting(true);
-      setError(null);
-      await adminApiService.createOrganization({
-        name,
-        slug: slug.trim() || undefined,
-        forceOtp,
+      const organization = await adminApiService.createOrganization({
+        name: draft.name.trim(),
+        slug: draft.slug.trim() || undefined,
+        forceOtp: draft.forceOtp,
       });
-      navigate("/organizations");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to create organization");
-    } finally {
+      toast({ title: "Organization created", tone: "success" });
+      navigate(
+        organization.organizationId
+          ? `/organizations/${encodeURIComponent(organization.organizationId)}`
+          : "/organizations"
+      );
+    } catch (createError) {
+      setError(errorMessage(createError));
       setSubmitting(false);
     }
   };
 
-  const isFormValid = name.trim().length > 0;
-
   return (
-    <div>
-      <PageHeader title="Create Organization" subtitle="Create a new organization" />
-
-      {error && <ErrorBanner withMargin>{error}</ErrorBanner>}
-
-      <Stack>
-        <Card>
-          <CardHeader>
-            <CardTitle>Organization Details</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <FormGrid columns={2}>
-              <FormField label={<Label>Organization Name *</Label>}>
-                <Input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  disabled={submitting}
-                  placeholder="Acme Inc"
-                />
-              </FormField>
-              <FormField label={<Label>Slug</Label>}>
-                <Input
-                  value={slug}
-                  onChange={(e) => setSlug(e.target.value)}
-                  disabled={submitting}
-                  placeholder="acme"
-                />
-              </FormField>
-              <FormField label={<Label>Security</Label>}>
-                <CheckboxRow
-                  id="organization-force-otp"
-                  label="Force OTP for all members"
-                  checked={forceOtp}
-                  disabled={submitting}
-                  onCheckedChange={(checked) => setForceOtp(checked)}
-                />
-              </FormField>
-            </FormGrid>
-          </CardContent>
-        </Card>
-      </Stack>
-
-      <FormActions withMargin>
-        <Button variant="outline" onClick={() => navigate("/organizations")} disabled={submitting}>
-          Cancel
-        </Button>
-        <Button onClick={create} disabled={submitting || !isFormValid}>
-          {submitting ? "Creating..." : "Create Organization"}
-        </Button>
-      </FormActions>
-    </div>
+    <Page narrow>
+      <PageHeader
+        back={<BackLink to="/organizations">Organizations</BackLink>}
+        title="New organization"
+        description="Add members once it exists."
+      />
+      <Section>
+        <Form onSubmit={create}>
+          {error && <Alert tone="danger">{error}</Alert>}
+          <OrganizationFields draft={draft} onChange={setDraft} disabled={submitting} />
+          <ActionBar>
+            <Button variant="secondary" asChild>
+              <Link to="/organizations">Cancel</Link>
+            </Button>
+            <Button type="submit" loading={submitting}>
+              Create organization
+            </Button>
+          </ActionBar>
+        </Form>
+      </Section>
+    </Page>
   );
 }
