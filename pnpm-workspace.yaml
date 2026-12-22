@@ -1,6 +1,7 @@
 packages:
   - packages/*
-minimumReleaseAge: 0
+# Minutes. A hijacked package is usually found and pulled within days.
+minimumReleaseAge: 4320
 allowBuilds:
   argon2: true
   esbuild: true
