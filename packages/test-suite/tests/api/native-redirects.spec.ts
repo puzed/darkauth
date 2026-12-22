@@ -55,7 +55,8 @@ async function startFlow(issuer: string, redirectUri: string, prompt?: string) {
     expect(landed.searchParams.get('state')).toBe(state)
     const token = await exchange(landed.searchParams.get('code') as string)
     expect(token.status).toBe(200)
-    const jwe = new URLSearchParams(landed.hash.slice(1)).get('darkauth_key_jwe') as string
+    expect(landed.hash).toMatch(/^#darkauth_key_jwe=[\w.-]+$/)
+    const jwe = landed.hash.slice('#darkauth_key_jwe='.length)
     expect(((await token.json()) as { zk_key_hash: string }).zk_key_hash).toBe(sha256(jwe))
     const key = await importJWK({ ...privateJwk, key_ops: undefined } as never, 'ECDH-ES')
     const { plaintext } = await compactDecrypt(jwe, key as never)
