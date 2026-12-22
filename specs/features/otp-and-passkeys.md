@@ -23,6 +23,18 @@
 - Client refresh sessions inherit OTP completion from the sign-in that authorized them. Refresh fails with `invalid_grant` when OTP is required and that sign-in never completed it.
 - The OTP step preserves a pending authorization request and returns the user to it.
 
+## Per-Client Requirement
+
+- `clients.require_two_factor` (`requireTwoFactor`, default `false`) requires OTP for one client. Users who never open that client are not asked to set up OTP.
+- The server enforces it. `POST /authorize/finalize` issues no authorization code to a session without completed OTP and returns `two_factor_required` with status 403. Denying the request stays possible.
+- `GET /authorize` marks the request with `require_two_factor=1` so the user UI runs OTP setup or verification before the approval screen, then returns to the same request. The marker is a display hint, not a control.
+- The requirement applies to password, passkey, and federated sign-in, and to remembered consent. An existing portal session steps up instead of signing in again.
+- With `prompt=none`, a session without completed OTP returns `login_required`.
+- Refresh grants, including first-party cookie refresh for the client, and `POST /token/organization` return `invalid_grant` when the sign-in never completed OTP. Turning the setting on therefore ends existing single-factor app sessions at their next refresh; access tokens already issued last until they expire.
+- Client-credentials grants have no user and are unaffected.
+- Pending authorization requests for these clients last 15 minutes instead of 5, so a first-time user can install an authenticator and save backup codes.
+- Once a user has an active authenticator, the user OTP policy above asks for it at every sign-in, not only for that client.
+
 ## Passkey Authentication
 
 - Passkey registration requires an authenticated user session. Login is discoverable and does not require an email or username before the WebAuthn ceremony.

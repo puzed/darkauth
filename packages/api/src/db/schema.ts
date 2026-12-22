@@ -107,6 +107,7 @@ export const clients = pgTable("clients", {
   clientKeyScope: text("client_key_scope").default("organization").notNull(),
   requireOrganizationSelection: boolean("require_organization_selection").default(true).notNull(),
   rememberConsent: boolean("remember_consent").default(true).notNull(),
+  requireTwoFactor: boolean("require_two_factor").default(false).notNull(),
   allowedJweAlgs: text("allowed_jwe_algs").array().default([]).notNull(),
   allowedJweEncs: text("allowed_jwe_encs").array().default([]).notNull(),
   redirectUris: text("redirect_uris").array().default([]).notNull(),

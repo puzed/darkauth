@@ -62,6 +62,7 @@ interface AuthRequest {
   zkPub?: string;
   organizationId?: string;
   autoFinalize?: boolean;
+  requireTwoFactor?: boolean;
   prompt?: string;
 }
 
@@ -176,6 +177,7 @@ function AppContent() {
     const zkPub = params.get("zk_pub") || undefined;
     const organizationId = params.get("organization_id") || undefined;
     const autoFinalize = params.get("auto_finalize") === "1";
+    const requireTwoFactor = params.get("require_two_factor") === "1";
     const prompt = params.get("prompt") || undefined;
     setAuthRequest((current) => {
       if (
@@ -195,6 +197,7 @@ function AppContent() {
         current.zkPub === zkPub &&
         current.organizationId === organizationId &&
         current.autoFinalize === autoFinalize &&
+        current.requireTwoFactor === requireTwoFactor &&
         current.prompt === prompt &&
         current.scopes.join(" ") === scopes.join(" ")
       ) {
@@ -216,6 +219,7 @@ function AppContent() {
         zkPub,
         organizationId,
         autoFinalize,
+        requireTwoFactor,
         prompt,
       };
     });
@@ -569,7 +573,7 @@ function AppContent() {
             ) : reauthenticationRequired ? (
               <Navigate to={appendSearch("/login")} replace />
             ) : (
-              <OtpGate>
+              <OtpGate required={authRequest.requireTwoFactor}>
                 <Authorize authRequest={authRequest} sessionData={sessionData} />
               </OtpGate>
             )
@@ -686,7 +690,7 @@ function AppContent() {
   );
 }
 
-function OtpGate({ children }: { children: React.ReactNode }) {
+function OtpGate({ children, required }: { children: React.ReactNode; required?: boolean }) {
   const [ready, setReady] = useState(false);
   const [redirect, setRedirect] = useState<string | null>(null);
   useEffect(() => {
@@ -700,7 +704,7 @@ function OtpGate({ children }: { children: React.ReactNode }) {
       try {
         status = await apiService.getOtpStatus();
       } catch {}
-      const otpRequired = !!session?.otpRequired || !!status?.required;
+      const otpRequired = !!required || !!session?.otpRequired || !!status?.required;
       const otpVerified = !!session?.otpVerified;
       if (!cancelled && otpRequired && !otpVerified) {
         const search = window.location.search;
@@ -713,7 +717,7 @@ function OtpGate({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [required]);
   if (!ready) return <LoadingScreen />;
   if (redirect) return <Navigate to={redirect} replace />;
   return <>{children}</>;

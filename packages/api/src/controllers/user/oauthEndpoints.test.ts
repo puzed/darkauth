@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
+import { eq } from "drizzle-orm";
 import { createPglite } from "../../db/pglite.ts";
 import { authCodes, clients, organizationMembers, organizations, users } from "../../db/schema.ts";
 import {
@@ -16,8 +17,10 @@ import {
 import { generateEdDSAKeyPair, signJWT, storeKeyPair, verifyJWT } from "../../services/jwks.ts";
 import {
   createSession,
+  deleteSession,
   getActiveRefreshTokenSession,
   USER_REFRESH_COOKIE_NAME,
+  updateSession,
 } from "../../services/sessions.ts";
 import type { Context } from "../../types.ts";
 import { sha256Base64Url } from "../../utils/crypto.ts";
@@ -1062,6 +1065,171 @@ test("revoke does not delete refresh token sessions for the wrong public client"
     assert.equal(response.statusCode, 200);
     assert.deepEqual(response.json, {});
     assert.ok(await getActiveRefreshTokenSession(context, issued.refreshToken));
+  } finally {
+    await cleanup();
+  }
+});
+
+async function requireTwoFactor(context: Context) {
+  await context.db
+    .update(clients)
+    .set({ requireTwoFactor: true })
+    .where(eq(clients.clientId, "public-refresh-client"));
+}
+
+function refresh(context: Context, refreshToken: string, transport: "body" | "cookie" = "body") {
+  const response = createResponse();
+  return postToken(
+    context,
+    createRequest({
+      method: "POST",
+      url: "/token",
+      ...(transport === "cookie"
+        ? { cookie: `${USER_REFRESH_COOKIE_NAME}=${encodeURIComponent(refreshToken)}` }
+        : {}),
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: "public-refresh-client",
+        ...(transport === "body" ? { refresh_token: refreshToken } : {}),
+      }).toString(),
+    }),
+    response
+  ).then(() => response.json as Record<string, unknown>);
+}
+
+test("turning on two-factor for a client stops refresh until the sign-in is verified", async () => {
+  const { context, cleanup } = await createContext();
+  try {
+    await createUser(context);
+    await createUserOrganization(context);
+    await createPublicRefreshClient(context);
+    const signIn = await createSession(context, "user", {
+      sub: "user-sub",
+      clientId: "user",
+      signInId: "sign-in",
+      otpVerified: false,
+    });
+    const app = await createSession(context, "user", {
+      sub: "user-sub",
+      clientId: "public-refresh-client",
+      scope: "openid profile",
+      parentSignInId: "sign-in",
+    });
+    const first = await refresh(context, app.refreshToken);
+    assert.equal(typeof first.refresh_token, "string");
+
+    await requireTwoFactor(context);
+    await assert.rejects(refresh(context, first.refresh_token as string), InvalidGrantError);
+    await assert.rejects(refresh(context, signIn.refreshToken, "cookie"), InvalidGrantError);
+
+    await updateSession(context, signIn.sessionId, {
+      sub: "user-sub",
+      clientId: "user",
+      signInId: "sign-in",
+      otpVerified: true,
+    });
+    const verified = await refresh(context, first.refresh_token as string);
+    assert.equal(typeof verified.access_token, "string");
+
+    await deleteSession(context, signIn.sessionId);
+    const kept = await refresh(context, verified.refresh_token as string);
+    assert.equal(typeof kept.access_token, "string");
+  } finally {
+    await cleanup();
+  }
+});
+
+test("token exchange records two-factor so the client can refresh", async () => {
+  const { context, cleanup } = await createContext();
+  try {
+    await createUser(context);
+    await createPublicRefreshClient(context);
+    await requireTwoFactor(context);
+    await createSession(context, "user", {
+      sub: "user-sub",
+      signInId: "sign-in",
+      otpVerified: true,
+    });
+    await context.db
+      .update(clients)
+      .set({ requireOrganizationSelection: false })
+      .where(eq(clients.clientId, "public-refresh-client"));
+    const verifier = await createAuthorizationCode(
+      context,
+      "public-refresh-client",
+      "two-factor-code",
+      false
+    );
+    await context.db
+      .update(authCodes)
+      .set({ signInId: "sign-in" })
+      .where(eq(authCodes.code, "two-factor-code"));
+    const response = createResponse();
+    await postToken(
+      context,
+      createRequest({
+        method: "POST",
+        url: "/token",
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code: "two-factor-code",
+          client_id: "public-refresh-client",
+          redirect_uri: "https://app.example.com/callback",
+          code_verifier: verifier,
+        }).toString(),
+      }),
+      response
+    );
+    const issued = response.json as Record<string, string>;
+    assert.equal(typeof (await refresh(context, issued.refresh_token)).access_token, "string");
+  } finally {
+    await cleanup();
+  }
+});
+
+test("token organization switch honours a client's two-factor requirement", async () => {
+  const { context, cleanup } = await createContext();
+  try {
+    await createUser(context);
+    const organization = await createUserOrganization(context);
+    await createPublicRefreshClient(context);
+    await requireTwoFactor(context);
+    const accessToken = await signJWT(
+      context,
+      {
+        iss: context.config.issuer,
+        sub: "user-sub",
+        aud: "public-refresh-client",
+        azp: "public-refresh-client",
+        scope: "openid profile",
+        token_use: "access",
+        grant_type: "authorization_code",
+        sid: "sign-in",
+      },
+      "5m"
+    );
+    const switchOrganization = async () => {
+      const response = createResponse();
+      await postTokenOrganization(
+        context,
+        createRequest({
+          method: "POST",
+          url: "/token/organization",
+          authorization: `Bearer ${accessToken}`,
+          body: JSON.stringify({
+            organization_id: organization.id,
+            client_id: "public-refresh-client",
+          }),
+        }),
+        response
+      );
+      return response.statusCode;
+    };
+    const signIn = { sub: "user-sub", signInId: "sign-in" };
+    const session = await createSession(context, "user", { ...signIn, otpVerified: false });
+    await assert.rejects(switchOrganization(), InvalidGrantError);
+    await updateSession(context, session.sessionId, { ...signIn, otpVerified: true });
+    assert.equal(await switchOrganization(), 200);
   } finally {
     await cleanup();
   }

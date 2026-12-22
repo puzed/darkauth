@@ -295,6 +295,13 @@
       "when": 1797946002000,
       "tag": "0043_otp_pending_secret",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797946003000,
+      "tag": "0044_client_require_two_factor",
+      "breakpoints": true
     }
   ]
 }

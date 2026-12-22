@@ -270,3 +270,19 @@ test("createClient and updateClient enforce key delivery version and delivered k
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("clients do not require two-factor until it is turned on", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "darkauth-clients-test-"));
+  const { db, close } = await createPglite(directory);
+  const context = { db, logger: createLogger(), services: {} } as Context;
+  try {
+    await createClient(context, { clientId: "vault", name: "Vault", type: "public" });
+    assert.equal((await getClient(context, "vault"))?.requireTwoFactor, false);
+    await updateClient(context, "vault", { requireTwoFactor: true });
+    const listed = await listClients(context, { search: "vault" });
+    assert.equal(listed.clients[0]?.requireTwoFactor, true);
+  } finally {
+    await close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

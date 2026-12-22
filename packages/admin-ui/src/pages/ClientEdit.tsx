@@ -73,6 +73,7 @@ function draftFrom(client: Client | null) {
     clientKeyScope: client?.clientKeyScope || "organization",
     requireOrganizationSelection: client?.requireOrganizationSelection ?? true,
     rememberConsent: client?.rememberConsent ?? true,
+    requireTwoFactor: client?.requireTwoFactor ?? false,
     showOnUserDashboard: client?.showOnUserDashboard ?? false,
     dashboardAutoLogin: client?.dashboardAutoLogin ?? false,
     dashboardPosition: String(client?.dashboardPosition ?? 0),
@@ -118,6 +119,7 @@ function payloadFrom(draft: ClientDraft) {
     clientKeyScope: draft.clientKeyScope,
     requireOrganizationSelection: draft.requireOrganizationSelection,
     rememberConsent: draft.rememberConsent,
+    requireTwoFactor: draft.requireTwoFactor,
     showOnUserDashboard: draft.showOnUserDashboard,
     dashboardAutoLogin: draft.dashboardAutoLogin,
     dashboardPosition: Number(draft.dashboardPosition || "0"),
@@ -389,6 +391,13 @@ export default function ClientEdit({ mode = "edit" }: { mode?: "create" | "edit"
                 checked={draft.rememberConsent}
                 disabled={submitting}
                 onCheckedChange={(rememberConsent) => change({ rememberConsent })}
+              />
+              <Checkbox
+                label="Require two-factor authentication"
+                hint="People must set up and use an authenticator app to sign in to this app."
+                checked={draft.requireTwoFactor}
+                disabled={submitting}
+                onCheckedChange={(requireTwoFactor) => change({ requireTwoFactor })}
               />
               <Checkbox
                 label="Require PKCE"
