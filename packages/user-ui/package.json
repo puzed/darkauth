@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@DarkAuth/branding": "workspace:*",
+    "@DarkAuth/ui": "workspace:*",
     "jose": "^6.2.12",
     "lucide-react": "^1.47.0",
     "opaque-ts": "workspace:*",

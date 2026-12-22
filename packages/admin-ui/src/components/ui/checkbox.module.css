@@ -28,11 +28,11 @@
   border-color: hsl(var(--primary));
 }
 
-:global(.dark) .root {
+:global([data-da-theme="dark"]) .root {
   border-color: hsl(var(--muted-foreground) / 0.55);
 }
 
-:global(.dark) .root[data-state="checked"] {
+:global([data-da-theme="dark"]) .root[data-state="checked"] {
   border-color: hsl(var(--primary));
 }
 

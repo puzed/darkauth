@@ -27,151 +27,60 @@ export const semanticBrandingColorKeys = [
 
 export type SemanticBrandingColorKey = (typeof semanticBrandingColorKeys)[number];
 
-export const legacyBrandingColorKeys = [
-  "backgroundGradientStart",
-  "backgroundGradientEnd",
-  "backgroundAngle",
-  "primary",
-  "primaryHover",
-  "primaryLight",
-  "primaryDark",
-  "secondary",
-  "secondaryHover",
-  "success",
-  "error",
-  "warning",
-  "info",
-  "text",
-  "textSecondary",
-  "textMuted",
-  "border",
-  "cardBackground",
-  "cardShadow",
-  "inputBackground",
-  "inputBorder",
-  "inputFocus",
-] as const;
-
-export type LegacyBrandingColorKey = (typeof legacyBrandingColorKeys)[number];
-export type BrandingColorKey = SemanticBrandingColorKey | LegacyBrandingColorKey;
 export type BrandingColors = Record<string, string>;
 
 export const defaultLightSemanticBrandingColors: Record<SemanticBrandingColorKey, string> = {
   brandColor: "#6600cc",
   primaryBackgroundColor: "#6600cc",
   primaryForegroundColor: "#ffffff",
-  backgroundColor: "#f3f4f6",
+  backgroundColor: "#f7f7f8",
   surfaceColor: "#ffffff",
-  surfaceRaisedColor: "#f8fafc",
+  surfaceRaisedColor: "#f0f0f2",
   inputBackgroundColor: "#ffffff",
-  inputBorderColor: "#cbd5e1",
+  inputBorderColor: "#85858f",
   inputFocusColor: "#6600cc",
-  borderColor: "#e2e8f0",
-  textColor: "#111827",
-  textSecondaryColor: "#334155",
-  textMutedColor: "#475569",
-  iconBackgroundColor: "#f8fafc",
+  borderColor: "#e2e2e6",
+  textColor: "#18181b",
+  textSecondaryColor: "#3f3f47",
+  textMutedColor: "#5c5c66",
+  iconBackgroundColor: "#f0f0f2",
   iconForegroundColor: "#6600cc",
-  selectionBackgroundColor: "#f3f4f6",
+  selectionBackgroundColor: "#f3ebfd",
   selectionBorderColor: "#6600cc",
-  selectionForegroundColor: "#111827",
-  authorizeButtonColor: "#16a34a",
+  selectionForegroundColor: "#18181b",
+  authorizeButtonColor: "#6600cc",
   authorizeButtonForegroundColor: "#ffffff",
-  warningColor: "#d97706",
-  dangerColor: "#dc2626",
+  warningColor: "#8a4b00",
+  dangerColor: "#b42318",
 };
 
 export const defaultDarkSemanticBrandingColors: Record<SemanticBrandingColorKey, string> = {
-  brandColor: "#aec1e0",
-  primaryBackgroundColor: "#c5d3e8",
-  primaryForegroundColor: "#1f2937",
-  backgroundColor: "#0f172a",
-  surfaceColor: "#111827",
-  surfaceRaisedColor: "#1f2937",
-  inputBackgroundColor: "#0f172a",
-  inputBorderColor: "#475569",
-  inputFocusColor: "#c5d3e8",
-  borderColor: "#334155",
-  textColor: "#f8fafc",
-  textSecondaryColor: "#e2e8f0",
-  textMutedColor: "#cbd5e1",
-  iconBackgroundColor: "#1f2937",
-  iconForegroundColor: "#aec1e0",
-  selectionBackgroundColor: "#475569",
-  selectionBorderColor: "#c5d3e8",
-  selectionForegroundColor: "#ffffff",
-  authorizeButtonColor: "#22c55e",
-  authorizeButtonForegroundColor: "#111827",
-  warningColor: "#d97706",
-  dangerColor: "#dc2626",
-};
-
-export const defaultLightLegacyBrandingColors: Record<LegacyBrandingColorKey, string> = {
-  backgroundGradientStart: "#f3f4f6",
-  backgroundGradientEnd: "#eff6ff",
-  backgroundAngle: "135deg",
-  primary: "#6600cc",
-  primaryHover: "#2563eb",
-  primaryLight: "#dbeafe",
-  primaryDark: "#1d4ed8",
-  secondary: "#6b7280",
-  secondaryHover: "#4b5563",
-  success: "#10b981",
-  error: "#ef4444",
-  warning: "#f59e0b",
-  info: "#6600cc",
-  text: "#111827",
-  textSecondary: "#6b7280",
-  textMuted: "#9ca3af",
-  border: "#e5e7eb",
-  cardBackground: "#ffffff",
-  cardShadow: "rgba(0,0,0,0.1)",
-  inputBackground: "#ffffff",
-  inputBorder: "#d1d5db",
-  inputFocus: "#6600cc",
-};
-
-export const defaultDarkLegacyBrandingColors: Record<LegacyBrandingColorKey, string> = {
-  backgroundGradientStart: "#1f2937",
-  backgroundGradientEnd: "#111827",
-  backgroundAngle: "135deg",
-  primary: "#aec1e0",
-  primaryHover: "#9eb3d6",
-  primaryLight: "#374151",
-  primaryDark: "#c5d3e8",
-  secondary: "#9ca3af",
-  secondaryHover: "#d1d5db",
-  success: "#10b981",
-  error: "#ef4444",
-  warning: "#f59e0b",
-  info: "#aec1e0",
-  text: "#f9fafb",
-  textSecondary: "#d1d5db",
-  textMuted: "#9ca3af",
-  border: "#374151",
-  cardBackground: "#1f2937",
-  cardShadow: "rgba(0,0,0,0.3)",
-  inputBackground: "#111827",
-  inputBorder: "#4b5563",
-  inputFocus: "#aec1e0",
-};
-
-export const defaultLightBrandingColors: Record<BrandingColorKey, string> = {
-  ...defaultLightLegacyBrandingColors,
-  ...defaultLightSemanticBrandingColors,
-};
-
-export const defaultDarkBrandingColors: Record<BrandingColorKey, string> = {
-  ...defaultDarkLegacyBrandingColors,
-  ...defaultDarkSemanticBrandingColors,
+  brandColor: "#b794ff",
+  primaryBackgroundColor: "#b794ff",
+  primaryForegroundColor: "#1c0638",
+  backgroundColor: "#111113",
+  surfaceColor: "#19191c",
+  surfaceRaisedColor: "#242428",
+  inputBackgroundColor: "#19191c",
+  inputBorderColor: "#7a7a86",
+  inputFocusColor: "#b794ff",
+  borderColor: "#303036",
+  textColor: "#f2f2f4",
+  textSecondaryColor: "#d0d0d8",
+  textMutedColor: "#a9a9b4",
+  iconBackgroundColor: "#242428",
+  iconForegroundColor: "#b794ff",
+  selectionBackgroundColor: "#2b2040",
+  selectionBorderColor: "#b794ff",
+  selectionForegroundColor: "#f2f2f4",
+  authorizeButtonColor: "#b794ff",
+  authorizeButtonForegroundColor: "#1c0638",
+  warningColor: "#f0b85a",
+  dangerColor: "#ff8f85",
 };
 
 export function getSemanticBrandingColorDefaults(mode: ThemeMode) {
   return mode === "dark" ? defaultDarkSemanticBrandingColors : defaultLightSemanticBrandingColors;
-}
-
-export function getBrandingColorDefaults(mode: ThemeMode) {
-  return mode === "dark" ? defaultDarkBrandingColors : defaultLightBrandingColors;
 }
 
 export function normalizeBrandingColors(colors: BrandingColors | undefined, mode: ThemeMode) {
@@ -292,3 +201,163 @@ export function bestTextColor(background: string): string {
   const lightRatio = colorContrast(light, background) || 0;
   return darkRatio >= lightRatio ? dark : light;
 }
+
+const statusPalettes = {
+  light: {
+    success: "#136c3a",
+    successBackground: "#e6f5ec",
+    warning: "#8a4b00",
+    warningBackground: "#fdf1dc",
+    danger: "#b42318",
+    dangerBackground: "#fdecea",
+  },
+  dark: {
+    success: "#6fd39a",
+    successBackground: "#15301f",
+    warning: "#f0b85a",
+    warningBackground: "#35260d",
+    danger: "#ff8f85",
+    dangerBackground: "#3a1a18",
+  },
+};
+
+function isSafeCssValue(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "" && !/[;{}<>]/.test(value);
+}
+
+export function brandingCssVariables(
+  colors: BrandingColors | undefined,
+  mode: ThemeMode
+): Record<string, string> {
+  const defaults = getSemanticBrandingColorDefaults(mode);
+  const custom = (key: string) => {
+    const value = colors?.[key];
+    if (!isSafeCssValue(value)) return undefined;
+    const fallback = defaults[key as SemanticBrandingColorKey];
+    return value.toLowerCase() === fallback ? undefined : value;
+  };
+  const semantic = (key: SemanticBrandingColorKey) => custom(key) || defaults[key];
+  const status = statusPalettes[mode];
+  const page = semantic("backgroundColor");
+  const surface = semantic("surfaceColor");
+  const raised = semantic("surfaceRaisedColor");
+  const border = semantic("borderColor");
+  const text = readableTextColor(semantic("textColor"), surface, bestTextColor(surface));
+  const secondary = readableTextColor(semantic("textSecondaryColor"), surface, text);
+  const muted = readableTextColor(semantic("textMutedColor"), surface, secondary);
+  const brand = semantic("brandColor");
+  const action = custom("primaryBackgroundColor") || brand;
+  const actionText = readableTextColor(
+    semantic("primaryForegroundColor"),
+    action,
+    bestTextColor(action)
+  );
+  const actionHover =
+    custom("primaryHoverColor") ||
+    custom("primaryHover") ||
+    `color-mix(in srgb, ${action} 86%, ${mode === "dark" ? "white" : "black"})`;
+  const authorize = custom("authorizeButtonColor") || action;
+  const authorizeText = readableTextColor(
+    semantic("authorizeButtonForegroundColor"),
+    authorize,
+    bestTextColor(authorize)
+  );
+  const focus = custom("inputFocusColor") || action;
+  const iconBackground = semantic("iconBackgroundColor");
+  const selection =
+    custom("selectionBackgroundColor") ||
+    (action === defaults.primaryBackgroundColor
+      ? defaults.selectionBackgroundColor
+      : `color-mix(in srgb, ${action} 14%, ${surface})`);
+  const warning = readableTextColor(
+    semantic("warningColor"),
+    status.warningBackground,
+    status.warning
+  );
+  const danger = readableTextColor(semantic("dangerColor"), status.dangerBackground, status.danger);
+  const inputBackground = semantic("inputBackgroundColor");
+  const inputBorder = semantic("inputBorderColor");
+
+  return {
+    "--da-color-page": page,
+    "--da-color-surface": surface,
+    "--da-color-surface-raised": raised,
+    "--da-color-surface-muted": raised,
+    "--da-color-border": border,
+    "--da-color-border-strong": inputBorder,
+    "--da-color-text": text,
+    "--da-color-text-secondary": secondary,
+    "--da-color-text-muted": muted,
+    "--da-color-brand": brand,
+    "--da-color-action": action,
+    "--da-color-action-hover": actionHover,
+    "--da-color-action-text": actionText,
+    "--da-color-link": readableTextColor(action, surface, text),
+    "--da-color-focus-ring": focus,
+    "--da-color-input-bg": inputBackground,
+    "--da-color-input-border": inputBorder,
+    "--da-color-input-focus": focus,
+    "--da-color-input-placeholder": muted,
+    "--da-color-icon-bg": iconBackground,
+    "--da-color-icon-text": readableTextColor(
+      custom("iconForegroundColor") || brand,
+      iconBackground,
+      text
+    ),
+    "--da-color-selection-bg": selection,
+    "--da-color-selection-border": custom("selectionBorderColor") || action,
+    "--da-color-selection-text": readableTextColor(
+      custom("selectionForegroundColor") || text,
+      selection,
+      bestTextColor(selection)
+    ),
+    "--da-color-authorize": authorize,
+    "--da-color-authorize-text": authorizeText,
+    "--da-color-success": status.success,
+    "--da-color-success-bg": status.successBackground,
+    "--da-color-success-text": mode === "dark" ? "#111113" : "#ffffff",
+    "--da-color-warning": warning,
+    "--da-color-warning-bg": status.warningBackground,
+    "--da-color-danger": danger,
+    "--da-color-danger-bg": status.dangerBackground,
+    "--da-color-danger-text": bestTextColor(danger),
+    "--da-page-bg": page,
+    "--da-card-bg": surface,
+    "--da-border": border,
+    "--da-text": text,
+    "--da-text-secondary": secondary,
+    "--da-text-muted": muted,
+    "--da-primary": action,
+    "--da-primary-hover": actionHover,
+    "--da-primary-light": selection,
+    "--da-input-bg": inputBackground,
+    "--da-input-border": inputBorder,
+    "--da-input-focus": focus,
+    "--da-focus-ring": focus,
+    "--da-success": status.success,
+    "--da-warning": warning,
+    "--da-error": danger,
+    "--primary-50": selection,
+    "--primary-100": selection,
+    "--primary-500": brand,
+    "--primary-600": action,
+    "--primary-700": actionHover,
+    "--primary-button-text": actionText,
+    "--gray-50": page,
+    "--gray-100": raised,
+    "--gray-200": border,
+    "--gray-300": border,
+    "--gray-400": inputBorder,
+    "--gray-500": muted,
+    "--gray-600": secondary,
+    "--gray-700": secondary,
+    "--gray-900": text,
+  };
+}
+
+export const defaultBrandingFont = {
+  family:
+    "'Inter Variable', Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+  size: "16px",
+  weight: { normal: "400", medium: "500", bold: "600" },
+};

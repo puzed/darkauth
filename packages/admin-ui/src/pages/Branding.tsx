@@ -364,7 +364,7 @@ export default function Branding() {
 
   const previewPayload = useMemo(() => {
     const lightFallbackLogo = toDataSvg(getDefaultLogoSvg(colorsLight.brandColor || "#6600cc"));
-    const darkFallbackLogo = toDataSvg(getDefaultLogoSvg(colorsDark.brandColor || "#aec1e0"));
+    const darkFallbackLogo = toDataSvg(getDefaultLogoSvg(colorsDark.brandColor || "#b794ff"));
     const lightLogoUrl =
       logoLight.data && logoLight.mimeType
         ? `data:${logoLight.mimeType};base64,${logoLight.data}`

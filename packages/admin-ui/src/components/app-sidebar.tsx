@@ -1,3 +1,4 @@
+import { getThemePreference, setThemePreference, type ThemePreference } from "@DarkAuth/ui/theme";
 import {
   ChevronDown,
   FileText,
@@ -14,11 +15,10 @@ import {
   Sun,
   Users,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { NavLink, useLocation } from "react-router";
 import SidebarNavGroup, { type SidebarNavItem } from "@/components/navigation/sidebar-nav-group";
 import { getBrandLogoUrl, getBrandTitle } from "@/lib/branding";
-import { getTheme, setTheme } from "@/lib/theme";
 import styles from "./app-sidebar.module.css";
 
 const mainItems: SidebarNavItem[] = [{ title: "Dashboard", url: "/", icon: Home }];
@@ -81,14 +81,10 @@ export function AppSidebar({ onClose, adminSession, onLogout }: AppSidebarProps)
   };
 
   const [open, setOpen] = useState(false);
-  const [theme, setThemeState] = useState(getTheme());
+  const [theme, setThemeState] = useState(getThemePreference);
 
-  useEffect(() => {
-    setThemeState(getTheme());
-  }, []);
-
-  const onSet = (t: "system" | "light" | "dark") => {
-    setTheme(t);
+  const onSet = (t: ThemePreference) => {
+    setThemePreference(t);
     setThemeState(t);
   };
 

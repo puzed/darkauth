@@ -1,4 +1,8 @@
-import { normalizeBrandingColors } from "@DarkAuth/branding";
+import {
+  brandingCssVariables,
+  defaultBrandingFont,
+  normalizeBrandingColors,
+} from "@DarkAuth/branding";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isSafeDashboardIcon } from "../../controllers/admin/clientCreate.ts";
 import { handleScimRateLimited } from "../../controllers/scim.ts";
@@ -144,79 +148,6 @@ import type { Context } from "../../types.ts";
 import { assertCsrf, assertSameOrigin } from "../../utils/csrf.ts";
 import { sendError } from "../../utils/http.ts";
 
-function readColor(
-  colors: Record<string, string>,
-  primaryKey: string,
-  fallback: string,
-  legacyKey?: string
-): string {
-  const value = colors[primaryKey] || (legacyKey ? colors[legacyKey] : undefined) || fallback;
-  return String(value);
-}
-
-function parseCssColor(value: string): { r: number; g: number; b: number } | null {
-  const trimmed = value.trim();
-  const hex = trimmed.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
-  if (hex) {
-    const raw = hex[1] || "";
-    if (!raw) return null;
-    const expanded =
-      raw.length === 3
-        ? raw
-            .split("")
-            .map((part) => part + part)
-            .join("")
-        : raw;
-    return {
-      r: Number.parseInt(expanded.slice(0, 2), 16),
-      g: Number.parseInt(expanded.slice(2, 4), 16),
-      b: Number.parseInt(expanded.slice(4, 6), 16),
-    };
-  }
-  const rgb = trimmed.match(/^rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})/i);
-  if (!rgb) return null;
-  const r = rgb[1] || "";
-  const g = rgb[2] || "";
-  const b = rgb[3] || "";
-  if (!r || !g || !b) return null;
-  return {
-    r: Math.min(255, Number.parseInt(r, 10)),
-    g: Math.min(255, Number.parseInt(g, 10)),
-    b: Math.min(255, Number.parseInt(b, 10)),
-  };
-}
-
-function channelLuminance(value: number): number {
-  const normalized = value / 255;
-  if (normalized <= 0.03928) return normalized / 12.92;
-  return ((normalized + 0.055) / 1.055) ** 2.4;
-}
-
-function relativeLuminance(color: { r: number; g: number; b: number }): number {
-  return (
-    0.2126 * channelLuminance(color.r) +
-    0.7152 * channelLuminance(color.g) +
-    0.0722 * channelLuminance(color.b)
-  );
-}
-
-function colorContrast(foreground: string, background: string): number | null {
-  const fg = parseCssColor(foreground);
-  const bg = parseCssColor(background);
-  if (!fg || !bg) return null;
-  const fgLum = relativeLuminance(fg);
-  const bgLum = relativeLuminance(bg);
-  const lighter = Math.max(fgLum, bgLum);
-  const darker = Math.min(fgLum, bgLum);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-function readableTextColor(foreground: string, background: string, fallback: string): string {
-  const ratio = colorContrast(foreground, background);
-  if (ratio !== null && ratio < 4.5) return fallback;
-  return foreground;
-}
-
 export function createUserRouter(context: Context) {
   return async function router(request: IncomingMessage, response: ServerResponse) {
     const method = request.method || "GET";
@@ -262,11 +193,9 @@ export function createUserRouter(context: Context) {
             getSetting(context, "branding.colors"),
             getSetting(context, "branding.colors_dark"),
           ]);
-          const c = (colors as Record<string, string>) || {};
-          const cd = (colorsDark as Record<string, string>) || {};
           const color = useDark
-            ? readColor(cd, "brandColor", "#aec1e0", "primary")
-            : readColor(c, "brandColor", "#6600cc", "primary");
+            ? normalizeBrandingColors(colorsDark as Record<string, string>, "dark").brandColor
+            : normalizeBrandingColors(colors as Record<string, string>, "light").brandColor;
           const svg = getDefaultLogoSvg(color);
           response.statusCode = 200;
           response.setHeader("Content-Type", "image/svg+xml");
@@ -342,192 +271,17 @@ export function createUserRouter(context: Context) {
         );
         const f =
           (font as { family?: string; size?: string; weight?: Record<string, string> }) || {};
-        const lightBrand = readColor(c, "brandColor", "#6600cc", "primary");
-        const lightPrimaryBg = readColor(c, "primaryBackgroundColor", lightBrand);
-        const lightPrimaryHover = readColor(c, "primaryHoverColor", lightBrand, "primaryHover");
-        const lightPrimaryLight = readColor(c, "primaryLightColor", lightPrimaryBg, "primaryLight");
-        const lightPrimaryDark = readColor(c, "primaryDarkColor", lightPrimaryBg, "primaryDark");
-        const lightText = readColor(c, "textColor", "#111827", "text");
-        const lightBorder = readColor(c, "borderColor", "#e5e7eb", "border");
-        const lightBg = readColor(c, "backgroundColor", "#f3f4f6", "backgroundGradientStart");
-        const lightCardBg = readColor(c, "surfaceColor", "#ffffff", "cardBackground");
-        const lightRaisedBg = readColor(c, "surfaceRaisedColor", "#f8fafc", "surfaceRaised");
-        const lightInputBg = readColor(c, "inputBackgroundColor", "#ffffff", "inputBackground");
-        const lightInputBorder = readColor(c, "inputBorderColor", lightBorder, "inputBorder");
-        const lightInputFocus = readColor(c, "inputFocusColor", lightBrand, "inputFocus");
-        const lightTextSecondary = readableTextColor(
-          readColor(c, "textSecondaryColor", "#334155", "textSecondary"),
-          lightCardBg,
-          "#334155"
-        );
-        const lightTextMuted = readableTextColor(
-          readColor(c, "textMutedColor", "#475569", "textMuted"),
-          lightCardBg,
-          "#475569"
-        );
-        const darkBrand = readColor(cd, "brandColor", "#aec1e0", "primary");
-        const darkPrimaryBg = readColor(cd, "primaryBackgroundColor", darkBrand);
-        const darkPrimaryHover = readColor(cd, "primaryHoverColor", darkBrand, "primaryHover");
-        const darkPrimaryLight = readColor(cd, "primaryLightColor", darkPrimaryBg, "primaryLight");
-        const darkText = readColor(cd, "textColor", "#f9fafb", "text");
-        const darkBorder = readColor(cd, "borderColor", "#374151", "border");
-        const darkBg = readColor(cd, "backgroundColor", "#0f172a", "backgroundGradientStart");
-        const darkCardBg = readColor(cd, "surfaceColor", "#111827", "cardBackground");
-        const darkRaisedBg = readColor(cd, "surfaceRaisedColor", "#1f2937", "surfaceRaised");
-        const darkInputBg = readColor(cd, "inputBackgroundColor", "#0f172a", "inputBackground");
-        const darkInputBorder = readColor(cd, "inputBorderColor", darkBorder, "inputBorder");
-        const darkInputFocus = readColor(cd, "inputFocusColor", darkBrand, "inputFocus");
-        const darkTextSecondary = readableTextColor(
-          readColor(cd, "textSecondaryColor", "#e2e8f0", "textSecondary"),
-          darkCardBg,
-          "#e2e8f0"
-        );
-        const darkTextMuted = readableTextColor(
-          readColor(cd, "textMutedColor", "#cbd5e1", "textMuted"),
-          darkCardBg,
-          "#cbd5e1"
-        );
-        const cssVarsLight: Record<string, string> = {
-          "--da-color-page": lightBg,
-          "--da-color-brand": lightBrand,
-          "--da-color-action": lightPrimaryBg,
-          "--da-color-action-hover": lightPrimaryHover,
-          "--da-color-action-text": String(c.primaryForegroundColor || "#ffffff"),
-          "--da-color-focus-ring": lightInputFocus,
-          "--da-focus-ring": lightInputFocus,
-          "--da-color-surface": lightCardBg,
-          "--da-color-surface-raised": lightRaisedBg,
-          "--da-color-surface-muted": String(c.surfaceMuted || "#f1f5f9"),
-          "--da-color-border": lightBorder,
-          "--da-color-border-strong": String(c.borderStrong || lightBorder),
-          "--da-color-text": lightText,
-          "--da-color-text-secondary": lightTextSecondary,
-          "--da-color-text-muted": lightTextMuted,
-          "--da-color-text-inverse": String(c.textInverse || "#ffffff"),
-          "--da-color-input-bg": lightInputBg,
-          "--da-color-input-border": lightInputBorder,
-          "--da-color-input-focus": lightInputFocus,
-          "--da-color-input-placeholder": String(c.inputPlaceholder || lightTextMuted),
-          "--da-color-success": String(c.success || "#16a34a"),
-          "--da-color-success-bg": String(c.successBg || "#f0fdf4"),
-          "--da-color-warning": String(c.warning || "#d97706"),
-          "--da-color-warning-bg": String(c.warningBg || "#fffbeb"),
-          "--da-color-danger": String(c.error || "#dc2626"),
-          "--da-color-danger-bg": String(c.errorBg || "#fef2f2"),
-          "--da-color-info": String(c.info || lightBrand),
-          "--da-color-info-bg": String(c.infoBg || lightPrimaryLight),
-          "--da-radius-sm": "0.375rem",
-          "--da-radius-md": "0.5rem",
-          "--da-radius-lg": "0.75rem",
-          "--da-radius-full": "999px",
-          "--da-page-bg": lightBg,
-          "--da-primary": lightBrand,
-          "--da-primary-hover": lightPrimaryHover,
-          "--da-primary-light": lightPrimaryLight,
-          "--primary-50": lightPrimaryLight,
-          "--da-primary-dark": lightPrimaryDark,
-          "--da-secondary": String(c.secondary || "#6b7280"),
-          "--da-secondary-hover": String(c.secondaryHover || "#4b5563"),
-          "--da-success": String(c.success || "#10b981"),
-          "--da-error": String(c.error || "#ef4444"),
-          "--da-warning": String(c.warning || "#f59e0b"),
-          "--da-info": String(c.info || lightBrand),
-          "--da-text": lightText,
-          "--da-text-secondary": lightTextSecondary,
-          "--da-text-muted": lightTextMuted,
-          "--da-border": lightBorder,
-          "--da-card-bg": lightCardBg,
-          "--da-card-shadow": String(c.cardShadow || "rgba(0,0,0,0.1)"),
-          "--da-input-bg": lightInputBg,
-          "--da-input-border": lightInputBorder,
-          "--da-input-focus": lightInputFocus,
-          "--da-font-family": String(f.family || "system-ui, -apple-system, sans-serif"),
-          "--da-font-size": String(f.size || "16px"),
+        const family = String(f.family || defaultBrandingFont.family);
+        const fontVariables = {
+          "--da-font-family": family,
+          "--font-sans": family,
+          "--da-font-size": String(f.size || defaultBrandingFont.size),
           "--da-font-weight-normal": String(f.weight?.normal || "400"),
           "--da-font-weight-medium": String(f.weight?.medium || "500"),
-          "--da-font-weight-bold": String(f.weight?.bold || "700"),
-          "--primary-500": lightBrand,
-          "--primary-600": lightPrimaryBg,
-          "--primary-700": lightPrimaryHover,
-          "--primary-100": lightPrimaryLight,
-          "--primary-button-text": String(c.primaryForegroundColor || "#ffffff"),
-          "--gray-900": lightText,
-          "--gray-700": lightTextSecondary,
-          "--gray-600": lightTextSecondary,
-          "--gray-500": lightTextMuted,
-          "--gray-400": lightBorder,
-          "--gray-300": lightBorder,
-          "--gray-200": lightBorder,
-          "--gray-100": lightInputBg,
-          "--gray-50": lightBg,
+          "--da-font-weight-bold": String(f.weight?.bold || "600"),
         };
-        const cssVarsDark: Record<string, string> = {
-          "--da-color-page": darkBg,
-          "--da-color-brand": darkBrand,
-          "--da-color-action": darkPrimaryBg,
-          "--da-color-action-hover": darkPrimaryHover,
-          "--da-color-action-text": String(cd.primaryForegroundColor || "#1f2937"),
-          "--da-color-focus-ring": darkInputFocus,
-          "--da-focus-ring": darkInputFocus,
-          "--da-color-surface": darkCardBg,
-          "--da-color-surface-raised": darkRaisedBg,
-          "--da-color-surface-muted": String(cd.surfaceMuted || "#0f172a"),
-          "--da-color-border": darkBorder,
-          "--da-color-border-strong": String(cd.borderStrong || darkBorder),
-          "--da-color-text": darkText,
-          "--da-color-text-secondary": darkTextSecondary,
-          "--da-color-text-muted": darkTextMuted,
-          "--da-color-text-inverse": String(cd.textInverse || "#0f172a"),
-          "--da-color-input-bg": darkInputBg,
-          "--da-color-input-border": darkInputBorder,
-          "--da-color-input-focus": darkInputFocus,
-          "--da-color-input-placeholder": String(cd.inputPlaceholder || darkTextMuted),
-          "--da-color-success": String(cd.success || "#22c55e"),
-          "--da-color-success-bg": String(cd.successBg || "#052e16"),
-          "--da-color-warning": String(cd.warning || "#f59e0b"),
-          "--da-color-warning-bg": String(cd.warningBg || "#451a03"),
-          "--da-color-danger": String(cd.error || "#f87171"),
-          "--da-color-danger-bg": String(cd.errorBg || "#450a0a"),
-          "--da-color-info": String(cd.info || darkBrand),
-          "--da-color-info-bg": String(cd.infoBg || darkPrimaryLight),
-          "--da-radius-sm": "0.375rem",
-          "--da-radius-md": "0.5rem",
-          "--da-radius-lg": "0.75rem",
-          "--da-radius-full": "999px",
-          "--da-page-bg": darkBg,
-          "--da-primary": darkBrand,
-          "--da-primary-hover": darkPrimaryHover,
-          "--da-primary-light": darkPrimaryLight,
-          "--primary-50": darkPrimaryLight,
-          "--da-text": darkText,
-          "--da-text-secondary": darkTextSecondary,
-          "--da-text-muted": darkTextMuted,
-          "--da-border": darkBorder,
-          "--da-card-bg": darkCardBg,
-          "--da-card-shadow": String(cd.cardShadow || "rgba(0,0,0,0.3)"),
-          "--da-input-bg": darkInputBg,
-          "--da-input-border": darkInputBorder,
-          "--da-input-focus": darkInputFocus,
-          "--da-font-family": String(f.family || "system-ui, -apple-system, sans-serif"),
-          "--da-font-size": String(f.size || "16px"),
-          "--da-font-weight-normal": String(f.weight?.normal || "400"),
-          "--da-font-weight-medium": String(f.weight?.medium || "500"),
-          "--da-font-weight-bold": String(f.weight?.bold || "700"),
-          "--primary-500": darkBrand,
-          "--primary-600": darkPrimaryBg,
-          "--primary-700": darkPrimaryHover,
-          "--primary-100": darkPrimaryLight,
-          "--primary-button-text": String(cd.primaryForegroundColor || "#1f2937"),
-          "--gray-900": darkText,
-          "--gray-700": darkTextSecondary,
-          "--gray-600": darkTextSecondary,
-          "--gray-500": darkTextMuted,
-          "--gray-400": darkBorder,
-          "--gray-300": darkBorder,
-          "--gray-200": darkBorder,
-          "--gray-100": darkInputBg,
-          "--gray-50": darkBg,
-        };
+        const cssVarsLight = { ...brandingCssVariables(c, "light"), ...fontVariables };
+        const cssVarsDark = { ...brandingCssVariables(cd, "dark"), ...fontVariables };
         const varBlock = `:root{${Object.entries(cssVarsLight)
           .map(([k, v]) => `${k}:${v}`)
           .join(";")}}\n:root[data-da-theme='light']{${Object.entries(cssVarsLight)
@@ -542,7 +296,7 @@ export function createUserRouter(context: Context) {
           .map(([k, v]) => `${k}:${v}`)
           .join(";")}}\n`;
         const bodyBlock =
-          "body{background:var(--da-page-bg) !important;color:var(--da-text) !important;font-family:var(--da-font-family) !important;font-size:var(--da-font-size) !important;} .container{background:var(--da-card-bg) !important; box-shadow: 0 20px 40px var(--da-card-shadow) !important;} .da-form-input, .form-group input{background:var(--da-input-bg) !important; border-color:var(--da-input-border) !important; color:var(--da-text) !important;} .da-button-primary, .primary-button{background-color:var(--da-primary) !important;} .da-button-primary:hover, .primary-button:hover{background-color:var(--da-primary-hover) !important;}\n";
+          "body{background:var(--da-page-bg);color:var(--da-text);font-family:var(--da-font-family);font-size:var(--da-font-size)}\n";
         const sanitized = sanitizeCSS((custom as string) || "");
         const out = varBlock + bodyBlock + sanitized;
         response.statusCode = 200;
