@@ -85,3 +85,7 @@ export function FieldGrid({ children }: { children: ReactNode }) {
 export function ActionBar({ children, sticky }: { children: ReactNode; sticky?: boolean }) {
   return <div className={cx(styles.actionBar, sticky && styles.sticky)}>{children}</div>;
 }
+
+export function Divider({ children }: { children: ReactNode }) {
+  return <div className={styles.divider}>{children}</div>;
+}

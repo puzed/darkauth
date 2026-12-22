@@ -59,7 +59,7 @@ export default function ForgotPasswordView() {
         <>
           Remember your password?{" "}
           <Button variant="link" asChild>
-            <Link to="/login">{branding.getText("signin", "Continue")}</Link>
+            <Link to="/login">{branding.getText("signin", "Sign in")}</Link>
           </Button>
         </>
       }

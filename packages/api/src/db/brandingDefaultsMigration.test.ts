@@ -83,3 +83,24 @@ test("an empty palette and the light defaults are handled", async () => {
   const sql = await readFile(migrationUrl, "utf8");
   assert.ok(sql.includes(JSON.stringify(light).replaceAll(":", ": ").replaceAll(",", ", ")));
 });
+
+test("untouched wording moves to the new defaults and chosen wording is kept", async () => {
+  await database.client.query(
+    "INSERT INTO settings (key, value) VALUES ('branding.wording', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    [{ signin: "Continue", authorizeTitle: "Let {app} in", welcomeBack: "Hello" }]
+  );
+  await database.client.exec(
+    await readFile(
+      new URL("../../drizzle/0042_design_system_wording_defaults.sql", import.meta.url),
+      "utf8"
+    )
+  );
+  const result = await database.client.query<{ value: Record<string, string> }>(
+    "SELECT value FROM settings WHERE key = 'branding.wording'"
+  );
+  assert.deepEqual(result.rows[0]?.value, {
+    signin: "Sign in",
+    authorizeTitle: "Let {app} in",
+    welcomeBack: "Hello",
+  });
+});

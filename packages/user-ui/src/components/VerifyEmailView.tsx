@@ -1,5 +1,5 @@
-import { Alert, Button, LoadingState } from "@DarkAuth/ui";
-import { useEffect, useState } from "react";
+import { Alert, Button, Field, Form, Input, LoadingState } from "@DarkAuth/ui";
+import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import apiService from "../services/api";
 import AuthFrame from "./AuthFrame";
@@ -9,6 +9,10 @@ export default function VerifyEmailView() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("Verifying your email...");
   const [success, setSuccess] = useState(false);
+  const [email, setEmail] = useState("");
+  const [resending, setResending] = useState(false);
+  const [resendError, setResendError] = useState<string | null>(null);
+  const [resent, setResent] = useState<string | null>(null);
   const [nextPath, setNextPath] = useState("/login");
 
   useEffect(() => {
@@ -51,9 +55,50 @@ export default function VerifyEmailView() {
     );
   }
 
+  const resend = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!email.trim()) {
+      setResendError("Enter your email address.");
+      return;
+    }
+    setResending(true);
+    setResendError(null);
+    try {
+      const result = await apiService.resendEmailVerification(email.trim());
+      setResent(result.message);
+    } catch (error) {
+      setResendError(error instanceof Error ? error.message : "Unable to send a new link.");
+    } finally {
+      setResending(false);
+    }
+  };
+
   return (
     <AuthFrame title={success ? "Email verified" : "We could not verify your email"}>
       <Alert tone={success ? "success" : "danger"}>{message}</Alert>
+      {!success &&
+        (resent ? (
+          <Alert tone="success">{resent}</Alert>
+        ) : (
+          <Form onSubmit={resend}>
+            <Field label="Email" error={resendError} required>
+              <Input
+                type="email"
+                value={email}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  setResendError(null);
+                }}
+                placeholder="Enter your email"
+                autoComplete="email"
+                disabled={resending}
+              />
+            </Field>
+            <Button type="submit" fullWidth loading={resending}>
+              Send a new link
+            </Button>
+          </Form>
+        ))}
       <Button
         variant={success ? "primary" : "secondary"}
         fullWidth

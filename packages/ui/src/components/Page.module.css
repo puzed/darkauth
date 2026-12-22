@@ -131,3 +131,19 @@
     padding: var(--da-space-3) 0 0;
   }
 }
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: var(--da-space-3);
+  color: var(--da-color-text-muted);
+  font-size: var(--da-font-sm);
+}
+
+.divider::before,
+.divider::after {
+  flex: 1;
+  height: 1px;
+  background: var(--da-color-border);
+  content: "";
+}

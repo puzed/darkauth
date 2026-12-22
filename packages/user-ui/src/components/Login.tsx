@@ -1,4 +1,13 @@
-import { Alert, Button, Field, Form, Input, LoadingState, PasswordInput } from "@DarkAuth/ui";
+import {
+  Alert,
+  Button,
+  Divider,
+  Field,
+  Form,
+  Input,
+  LoadingState,
+  PasswordInput,
+} from "@DarkAuth/ui";
 import { KeyRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -493,8 +502,9 @@ export default function Login({
           <Button type="submit" fullWidth loading={loading}>
             {loading
               ? branding.getText("signingIn", "Signing in...")
-              : branding.getText("signin", "Continue")}
+              : branding.getText("signin", "Sign in")}
           </Button>
+          {federationConnection || browserSupportsWebAuthn() ? <Divider>or</Divider> : null}
           {federationConnection ? (
             <Button
               variant="secondary"

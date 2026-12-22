@@ -288,7 +288,7 @@ export default function Register({ onRegister, onSwitchToLogin }: RegisterProps)
         <>
           {branding.getText("hasAccount", "Already have an account?")}{" "}
           <Button variant="link" onClick={onSwitchToLogin} disabled={loading}>
-            {branding.getText("signin", "Continue")}
+            {branding.getText("signin", "Sign in")}
           </Button>
         </>
       }
@@ -353,7 +353,7 @@ export default function Register({ onRegister, onSwitchToLogin }: RegisterProps)
         <Button type="submit" fullWidth loading={loading}>
           {loading
             ? branding.getText("signingUp", "Creating account...")
-            : branding.getText("signup", "Continue")}
+            : branding.getText("signup", "Sign up")}
         </Button>
       </Form>
     </AuthFrame>
