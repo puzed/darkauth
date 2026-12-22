@@ -1,0 +1,32 @@
+name: Verify Certificates
+
+# Watches the public certificate logs for certificates on puzed.com that we did
+# not ask for. Treat a failed run that names a certificate as an incident.
+on:
+  schedule:
+    - cron: "29 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-certificates
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      # The logs limit anonymous readers, so a refused read is tried again.
+      - name: Check the certificate logs
+        run: |
+          for attempt in 1 2 3; do
+            node scripts/verify-certificates.mjs && exit 0
+            [ "$attempt" = 3 ] || sleep 90
+          done
+          exit 1
