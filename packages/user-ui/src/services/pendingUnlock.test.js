@@ -26,10 +26,16 @@ test("new account keys are created only when the server says none exists", () =>
 test("the OTP journey stays in the app so the pending unlock survives", () => {
   const otpVerify = readFileSync(resolve(here, "..", "components", "OtpVerifyView.tsx"), "utf8");
   const otpFlow = readFileSync(resolve(here, "..", "components", "OtpFlow.tsx"), "utf8");
-  assert.match(otpVerify, /navigate\("\/otp\/setup\?forced=1", \{ replace: true \}\)/);
-  assert.match(otpFlow, /navigate\("\/otp\/verify", \{ replace: true \}\)/);
-  assert.doesNotMatch(otpVerify, /window\.location\.replace\("\/otp\//);
-  assert.doesNotMatch(otpFlow, /window\.location\.replace\("\/otp\//);
+  assert.match(
+    otpVerify,
+    /navigate\(otpSetupPath\(window\.location\.search\), \{ replace: true \}\)/
+  );
+  assert.match(
+    otpFlow,
+    /navigate\(otpVerifyPath\(window\.location\.search\), \{ replace: true \}\)/
+  );
+  assert.doesNotMatch(otpVerify, /window\.location\.replace\((?:"\/otp\/|otp)/);
+  assert.doesNotMatch(otpFlow, /window\.location\.replace\((?:"\/otp\/|otp)/);
   for (const source of [otpVerify, otpFlow]) {
     assert.match(source, /await completePendingUnlock\(\);/);
   }

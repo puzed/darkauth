@@ -246,7 +246,7 @@ export const postWebAuthnLoginFinish = withRateLimit("webauthn")(
     if (!verification.verified) throw new UnauthorizedError("WebAuthn authentication failed");
     const user = await getUserBySub(context, credential.sub);
     if (!user) throw new UnauthorizedError("User not found");
-    const { getUserOrganizations } = await import("../../models/rbac.ts");
+    const { getUserOrganizations, isUserOtpRequired } = await import("../../models/rbac.ts");
     const activeMemberships = (await getUserOrganizations(context, user.sub)).filter(
       (membership) => membership.status === "active"
     );
@@ -277,7 +277,7 @@ export const postWebAuthnLoginFinish = withRateLimit("webauthn")(
       name: user.name || undefined,
       ...sessionOrganization,
       keyState: unlock ? "unlocked" : "locked",
-      otpRequired: activeMemberships.some((membership) => membership.forceOtp),
+      otpRequired: await isUserOtpRequired(context, user.sub),
       otpVerified: false,
       ...newSignInData(request),
     });

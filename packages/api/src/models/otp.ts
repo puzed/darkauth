@@ -2,9 +2,9 @@ import { randomBytes } from "node:crypto";
 import { verify as argonVerify, hash } from "argon2";
 import { and, eq, isNull } from "drizzle-orm";
 import { otpBackupCodes, otpConfigs, users } from "../db/schema.ts";
-import { ValidationError } from "../errors.ts";
+import { UnauthorizedError, ValidationError } from "../errors.ts";
 import { getSetting } from "../services/settings.ts";
-import type { Context } from "../types.ts";
+import type { Context, SessionData } from "../types.ts";
 import { generateTotpSecretBase32, provisioningUri, verifyTotp } from "../utils/totp.ts";
 
 type OtpSettings = {
@@ -60,6 +60,17 @@ async function getOtpSettings(context: Context): Promise<OtpSettings> {
   };
 }
 
+export async function requireOtpSetupAccess(
+  context: Context,
+  cohort: "user" | "admin",
+  subjectId: string,
+  session: SessionData
+): Promise<void> {
+  if (session.otpVerified) return;
+  const status = await getOtpStatusModel(context, cohort, subjectId);
+  if (status.enabled) throw new UnauthorizedError("OTP verification required");
+}
+
 export async function initOtp(context: Context, cohort: "user" | "admin", subjectId: string) {
   if (!context.services.kek?.isAvailable()) throw new ValidationError("KEK unavailable");
   const settings = await getOtpSettings(context);
@@ -67,30 +78,18 @@ export async function initOtp(context: Context, cohort: "user" | "admin", subjec
     where: and(eq(otpConfigs.cohort, cohort), eq(otpConfigs.subjectId, subjectId)),
   });
 
+  const reusableSecret = existing?.verified ? existing.pendingSecretEnc : existing?.secretEnc;
   let secretB32: string;
-  if (existing && !existing.verified && existing.secretEnc) {
-    secretB32 = (await context.services.kek.decrypt(existing.secretEnc as Buffer)).toString(
-      "utf-8"
-    );
+  if (reusableSecret) {
+    secretB32 = (await context.services.kek.decrypt(reusableSecret)).toString("utf-8");
   } else {
     secretB32 = generateTotpSecretBase32(20);
     const encryptedSecret = await context.services.kek.encrypt(Buffer.from(secretB32, "utf-8"));
     if (existing) {
       await context.db
         .update(otpConfigs)
-        .set({
-          secretEnc: encryptedSecret,
-          verified: false,
-          updatedAt: new Date(),
-          lastUsedAt: null,
-          lastUsedStep: null,
-          failureCount: 0,
-          lockedUntil: null,
-        })
+        .set({ pendingSecretEnc: encryptedSecret, updatedAt: new Date() })
         .where(and(eq(otpConfigs.cohort, cohort), eq(otpConfigs.subjectId, subjectId)));
-      await context.db
-        .delete(otpBackupCodes)
-        .where(and(eq(otpBackupCodes.cohort, cohort), eq(otpBackupCodes.subjectId, subjectId)));
     } else {
       await context.db
         .insert(otpConfigs)
@@ -123,10 +122,9 @@ export async function verifyOtpSetup(
   if (!otpConfig) throw new ValidationError("OTP not initialized");
   if (!context.services.kek?.isAvailable()) throw new ValidationError("KEK unavailable");
   const settings = await getOtpSettings(context);
-  if (!otpConfig.secretEnc) throw new ValidationError("OTP not initialized");
-  const secretB32 = (await context.services.kek.decrypt(otpConfig.secretEnc as Buffer)).toString(
-    "utf-8"
-  );
+  const secretEnc = otpConfig.verified ? otpConfig.pendingSecretEnc : otpConfig.secretEnc;
+  if (!secretEnc) throw new ValidationError("OTP not initialized");
+  const secretB32 = (await context.services.kek.decrypt(secretEnc)).toString("utf-8");
   const algorithm =
     settings.algorithm === "SHA1" ? "sha1" : settings.algorithm === "SHA256" ? "sha256" : "sha512";
   const verificationResult = verifyTotp(code, secretB32, {
@@ -140,6 +138,8 @@ export async function verifyOtpSetup(
   await context.db
     .update(otpConfigs)
     .set({
+      secretEnc,
+      pendingSecretEnc: null,
       verified: true,
       failureCount: 0,
       lockedUntil: null,
@@ -148,22 +148,7 @@ export async function verifyOtpSetup(
       updatedAt: new Date(),
     })
     .where(and(eq(otpConfigs.cohort, cohort), eq(otpConfigs.subjectId, subjectId)));
-  const backupCodes: string[] = [];
-  for (let i = 0; i < settings.backup_codes_count; i++) {
-    const randomValue = randomBytes(8);
-    const formattedCode = randomValue
-      .toString("hex")
-      .toUpperCase()
-      .slice(0, 12)
-      .replace(/(.{4})/g, "$1-")
-      .slice(0, 14);
-    backupCodes.push(formattedCode);
-  }
-  for (const codeValue of backupCodes) {
-    const codeHash = await hash(codeValue);
-    await context.db.insert(otpBackupCodes).values({ cohort, subjectId, codeHash });
-  }
-  return { backupCodes };
+  return regenerateBackupCodes(context, cohort, subjectId);
 }
 
 export async function verifyOtpCode(

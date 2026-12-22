@@ -6,7 +6,13 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { createPglite } from "../../db/pglite.ts";
-import { organizationMembers, organizations, sessions, users } from "../../db/schema.ts";
+import {
+  organizationMembers,
+  organizations,
+  otpConfigs,
+  sessions,
+  users,
+} from "../../db/schema.ts";
 import { createAccountKey } from "../../models/keybag.ts";
 import {
   createPasskeyPrfEnvelope,
@@ -283,6 +289,12 @@ test("webauthn login finish creates a key-locked user session", async () => {
       signCount: 2,
       prfSupported: false,
     });
+    await context.db.insert(otpConfigs).values({
+      cohort: "user",
+      subjectId: "user-a",
+      secretEnc: Buffer.from("secret"),
+      verified: true,
+    });
     const challenge = await createWebAuthnChallenge(context, { type: "login" });
     context.services.webauthn = {
       verifyAuthenticationResponse: async () => ({
@@ -323,6 +335,9 @@ test("webauthn login finish creates a key-locked user session", async () => {
     assert.equal(body.key_state, "locked");
     assert.equal(body.credential.can_unlock, false);
     assert.match(String(response.getHeader("set-cookie")), /__Host-DarkAuth-User=/);
+    const session = await context.db.query.sessions.findFirst();
+    assert.equal((session?.data as { otpRequired?: boolean } | undefined)?.otpRequired, true);
+    assert.equal((session?.data as { otpVerified?: boolean } | undefined)?.otpVerified, false);
   } finally {
     await cleanup();
   }

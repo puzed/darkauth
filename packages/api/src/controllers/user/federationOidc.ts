@@ -156,7 +156,7 @@ export async function getFederationCallback(
     const user = await getUserBySub(context, resolved.userSub);
     if (!user) throw new UnauthorizedError("Federation account is not linked");
 
-    const { getUserOrganizations } = await import("../../models/rbac.ts");
+    const { getUserOrganizations, isUserOtpRequired } = await import("../../models/rbac.ts");
     const activeMemberships = (await getUserOrganizations(context, user.sub)).filter(
       (membership) => membership.status === "active"
     );
@@ -172,7 +172,7 @@ export async function getFederationCallback(
       organizationSlug: sessionMembership.slug,
       clientId: stateRow.clientId || (await getUserClientId(context)),
       keyState: "locked",
-      otpRequired: sessionMembership.forceOtp,
+      otpRequired: await isUserOtpRequired(context, user.sub),
       otpVerified: false,
       ...newSignInData(request),
     });

@@ -34,6 +34,7 @@ const ClientResponseSchema = z.object({
   clientKeyScope: z.string(),
   requireOrganizationSelection: z.boolean(),
   rememberConsent: z.boolean(),
+  requireTwoFactor: z.boolean(),
   allowedJweAlgs: z.array(z.string()),
   allowedJweEncs: z.array(z.string()),
   redirectUris: z.array(z.string()),

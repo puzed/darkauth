@@ -6,6 +6,7 @@ import {
   disableOtp,
   getOtpStatusModel,
   initOtp,
+  requireOtpSetupAccess,
   verifyOtpCode,
   verifyOtpSetup,
 } from "../../models/otp.ts";
@@ -45,6 +46,7 @@ export const postAdminOtpSetupInit = withAudit({
     response: ServerResponse
   ): Promise<void> {
     const session = await requireSession(context, request, true);
+    await requireOtpSetupAccess(context, "admin", session.adminId as string, session);
     const { secret, provisioningUri } = await initOtp(context, "admin", session.adminId as string);
     sendJson(response, 200, { secret, provisioning_uri: provisioningUri });
   })
@@ -66,6 +68,7 @@ export const postAdminOtpSetupVerify = withAudit({
     const parsed = Req.safeParse(data);
     if (!parsed.success) return sendJson(response, 400, { error: "Invalid OTP code" });
     const code = parsed.data.code.trim();
+    await requireOtpSetupAccess(context, "admin", session.adminId as string, session);
     const { backupCodes } = await verifyOtpSetup(context, "admin", session.adminId as string, code);
     const sid = getSessionId(request, true);
     if (sid) {
@@ -163,7 +166,7 @@ export const postAdminOtpReset = withAudit({
       const rotated = await rotateSession(context, sid, {
         ...session,
         otpRequired: true,
-        otpVerified: false,
+        otpVerified: true,
       });
       if (rotated) {
         const ttlSeconds = await getSessionTtlSeconds(context, "admin");

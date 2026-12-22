@@ -117,7 +117,7 @@ export const getAuthorize = withRateLimit("opaque")(async function getAuthorize(
   }
 
   const requestId = generateRandomString(32);
-  const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+  const expiresAt = new Date(Date.now() + (client.requireTwoFactor ? 15 : 5) * 60 * 1000);
 
   const sessionId = getSessionId(request);
   const sessionData = sessionId ? await getSession(context, sessionId) : null;
@@ -137,7 +137,8 @@ export const getAuthorize = withRateLimit("opaque")(async function getAuthorize(
   if (prompts.has("none")) {
     const signedIn =
       !!userSub &&
-      (sessionData?.otpVerified === true || !(await isUserOtpRequired(context, userSub)));
+      (sessionData?.otpVerified === true ||
+        !(client.requireTwoFactor || (await isUserOtpRequired(context, userSub))));
     const error = !signedIn ? "login_required" : consented ? null : "consent_required";
     if (error) {
       const target = new URL(authRequest.redirect_uri);
@@ -199,6 +200,7 @@ export const getAuthorize = withRateLimit("opaque")(async function getAuthorize(
   if (authRequest.state) qs.set("state", authRequest.state);
   if (organizationId) qs.set("organization_id", organizationId);
   if (consented) qs.set("auto_finalize", "1");
+  if (client.requireTwoFactor) qs.set("require_two_factor", "1");
   if (prompts.size > 0) qs.set("prompt", [...prompts].join(" "));
   const redirectTo = `/${qs.toString() ? `?${qs.toString()}` : ""}`;
   response.statusCode = 302;

@@ -231,6 +231,7 @@ export interface Client {
   clientKeyScope: "account" | "organization";
   requireOrganizationSelection: boolean;
   rememberConsent: boolean;
+  requireTwoFactor: boolean;
   allowedJweAlgs: string[];
   allowedJweEncs: string[];
   redirectUris: string[];
@@ -273,6 +274,7 @@ export interface CreateClientRequest {
   clientKeyScope?: "account" | "organization";
   requireOrganizationSelection?: boolean;
   rememberConsent?: boolean;
+  requireTwoFactor?: boolean;
   allowedJweAlgs?: string[];
   allowedJweEncs?: string[];
   redirectUris: string[];

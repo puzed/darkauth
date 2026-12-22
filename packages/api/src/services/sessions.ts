@@ -544,6 +544,23 @@ export async function listUserSignIns(context: Context, sub: string, currentSign
 
 const signInIdOf = sql`coalesce(${sessions.data}->>'signInId', ${sessions.data}->>'parentSignInId')`;
 
+export async function isSignInOtpVerified(
+  context: Context,
+  sub: string,
+  signInId?: string | null
+): Promise<boolean> {
+  if (!signInId) return false;
+  const verified = await context.db.query.sessions.findFirst({
+    where: and(
+      eq(sessions.userSub, sub),
+      eq(sessions.cohort, "user"),
+      sql`${signInIdOf} = ${signInId}`,
+      sql`${sessions.data}->>'otpVerified' = 'true'`
+    ),
+  });
+  return !!verified;
+}
+
 export async function deleteUserSignIn(
   context: Context,
   sub: string,

@@ -3,6 +3,7 @@ import {
   organizationMemberRoles,
   organizationMembers,
   organizations,
+  otpConfigs,
   rolePermissions,
   roles,
 } from "../db/schema.ts";
@@ -32,7 +33,17 @@ export async function getUserOrganizations(context: Context, userSub: string) {
 
 export async function isUserOtpRequired(context: Context, userSub: string): Promise<boolean> {
   const organizations = await getUserOrganizations(context, userSub);
-  return organizations.some((membership) => membership.status === "active" && membership.forceOtp);
+  if (organizations.some((membership) => membership.status === "active" && membership.forceOtp)) {
+    return true;
+  }
+  const activeOtp = await context.db.query.otpConfigs.findFirst({
+    where: and(
+      eq(otpConfigs.cohort, "user"),
+      eq(otpConfigs.subjectId, userSub),
+      eq(otpConfigs.verified, true)
+    ),
+  });
+  return !!activeOtp;
 }
 
 export async function hasUserActiveMembership(

@@ -28,6 +28,7 @@ import { useBranding } from "./hooks/useBranding";
 import apiService, { type UserOrganization } from "./services/api";
 import { clearAllDrk } from "./services/drkStorage";
 import { logger } from "./services/logger";
+import { otpSetupPath, otpVerifyPath } from "./services/otpNavigation";
 import { clearAllUnlockedArks } from "./services/unlockedArk";
 
 interface SessionData {
@@ -61,6 +62,7 @@ interface AuthRequest {
   zkPub?: string;
   organizationId?: string;
   autoFinalize?: boolean;
+  requireTwoFactor?: boolean;
   prompt?: string;
 }
 
@@ -175,6 +177,7 @@ function AppContent() {
     const zkPub = params.get("zk_pub") || undefined;
     const organizationId = params.get("organization_id") || undefined;
     const autoFinalize = params.get("auto_finalize") === "1";
+    const requireTwoFactor = params.get("require_two_factor") === "1";
     const prompt = params.get("prompt") || undefined;
     setAuthRequest((current) => {
       if (
@@ -194,6 +197,7 @@ function AppContent() {
         current.zkPub === zkPub &&
         current.organizationId === organizationId &&
         current.autoFinalize === autoFinalize &&
+        current.requireTwoFactor === requireTwoFactor &&
         current.prompt === prompt &&
         current.scopes.join(" ") === scopes.join(" ")
       ) {
@@ -215,6 +219,7 @@ function AppContent() {
         zkPub,
         organizationId,
         autoFinalize,
+        requireTwoFactor,
         prompt,
       };
     });
@@ -568,7 +573,7 @@ function AppContent() {
             ) : reauthenticationRequired ? (
               <Navigate to={appendSearch("/login")} replace />
             ) : (
-              <OtpGate>
+              <OtpGate required={authRequest.requireTwoFactor}>
                 <Authorize authRequest={authRequest} sessionData={sessionData} />
               </OtpGate>
             )
@@ -584,10 +589,12 @@ function AppContent() {
             ) : sessionData.passwordResetRequired ? (
               <Navigate to="/security/password" replace />
             ) : (
-              <SwitchOrg
-                sessionData={sessionData}
-                onOrganizationChanged={updateSessionOrganization}
-              />
+              <OtpGate>
+                <SwitchOrg
+                  sessionData={sessionData}
+                  onOrganizationChanged={updateSessionOrganization}
+                />
+              </OtpGate>
             )
           }
         />
@@ -683,7 +690,7 @@ function AppContent() {
   );
 }
 
-function OtpGate({ children }: { children: React.ReactNode }) {
+function OtpGate({ children, required }: { children: React.ReactNode; required?: boolean }) {
   const [ready, setReady] = useState(false);
   const [redirect, setRedirect] = useState<string | null>(null);
   useEffect(() => {
@@ -697,10 +704,11 @@ function OtpGate({ children }: { children: React.ReactNode }) {
       try {
         status = await apiService.getOtpStatus();
       } catch {}
-      const otpRequired = !!session?.otpRequired || !!status?.required;
+      const otpRequired = !!required || !!session?.otpRequired || !!status?.required;
       const otpVerified = !!session?.otpVerified;
       if (!cancelled && otpRequired && !otpVerified) {
-        setRedirect(status && !status.enabled ? "/otp/setup?forced=1" : "/otp/verify");
+        const search = window.location.search;
+        setRedirect(status && !status.enabled ? otpSetupPath(search) : otpVerifyPath(search));
       }
       if (!cancelled) {
         setReady(true);
@@ -709,7 +717,7 @@ function OtpGate({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [required]);
   if (!ready) return <LoadingScreen />;
   if (redirect) return <Navigate to={redirect} replace />;
   return <>{children}</>;

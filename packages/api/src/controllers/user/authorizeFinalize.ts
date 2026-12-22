@@ -101,6 +101,13 @@ export const postAuthorizeFinalize = withRateLimit("opaque")(
       }
 
       const client = await getClient(context, pendingRequest.clientId);
+      if (client?.requireTwoFactor && sessionData.otpVerified !== true) {
+        throw new OAuthError(
+          "two_factor_required",
+          "This app requires two-factor authentication. Return to the app and sign in again.",
+          403
+        );
+      }
       if (parsed.automatic === "true") {
         const consented =
           client &&

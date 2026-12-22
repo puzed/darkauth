@@ -12,6 +12,7 @@ import {
   federationIdentities,
   organizationMembers,
   organizations,
+  otpConfigs,
   sessions,
   users,
 } from "../../db/schema.ts";
@@ -276,6 +277,12 @@ test("federation callback validates ID token, links account, and creates locked 
   const { context, cleanup } = await createContext();
   try {
     await createUserWithOrganization(context);
+    await context.db.insert(otpConfigs).values({
+      cohort: "user",
+      subjectId: "user-sub",
+      secretEnc: Buffer.from("secret"),
+      verified: true,
+    });
     const connection = await createConnection(context);
     const started = await startFederation(context, connection.id);
     const keyPair = await signingKeyPair();
@@ -304,6 +311,14 @@ test("federation callback validates ID token, links account, and creates locked 
     assert.equal(callbackResponse.location, "/after");
     const sessionRows = await context.db.select().from(sessions);
     assert.equal(sessionRows.length, 1);
+    assert.equal(
+      (sessionRows[0]?.data as { otpRequired?: boolean } | undefined)?.otpRequired,
+      true
+    );
+    assert.equal(
+      (sessionRows[0]?.data as { otpVerified?: boolean } | undefined)?.otpVerified,
+      false
+    );
     assert.equal((sessionRows[0]?.data as { keyState?: string } | undefined)?.keyState, "locked");
     assert.equal(
       (sessionRows[0]?.data as { organizationId?: string } | undefined)?.organizationId,

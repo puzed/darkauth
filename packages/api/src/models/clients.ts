@@ -75,6 +75,7 @@ export async function listClients(
           clientKeyScope: clients.clientKeyScope,
           requireOrganizationSelection: clients.requireOrganizationSelection,
           rememberConsent: clients.rememberConsent,
+          requireTwoFactor: clients.requireTwoFactor,
           allowedJweAlgs: clients.allowedJweAlgs,
           allowedJweEncs: clients.allowedJweEncs,
           redirectUris: clients.redirectUris,
@@ -112,6 +113,7 @@ export async function listClients(
           clientKeyScope: clients.clientKeyScope,
           requireOrganizationSelection: clients.requireOrganizationSelection,
           rememberConsent: clients.rememberConsent,
+          requireTwoFactor: clients.requireTwoFactor,
           allowedJweAlgs: clients.allowedJweAlgs,
           allowedJweEncs: clients.allowedJweEncs,
           redirectUris: clients.redirectUris,
@@ -170,6 +172,7 @@ export async function createClient(
     clientKeyScope?: "account" | "organization";
     requireOrganizationSelection?: boolean;
     rememberConsent?: boolean;
+    requireTwoFactor?: boolean;
     allowedJweAlgs?: string[];
     allowedJweEncs?: string[];
     redirectUris?: string[];
@@ -222,6 +225,7 @@ export async function createClient(
     clientKeyScope,
     requireOrganizationSelection: data.requireOrganizationSelection ?? true,
     rememberConsent: data.rememberConsent ?? true,
+    requireTwoFactor: data.requireTwoFactor ?? false,
     allowedJweAlgs: data.allowedJweAlgs ?? [],
     allowedJweEncs: data.allowedJweEncs ?? [],
     redirectUris: data.redirectUris ?? [],

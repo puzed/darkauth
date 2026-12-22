@@ -15,11 +15,18 @@ export default function OtpSetupView({
   onLogout: () => void;
 }) {
   const location = useLocation();
-  const forced = new URLSearchParams(location.search).get("forced") === "1";
+  const params = new URLSearchParams(location.search);
+  const forced = params.get("forced") === "1";
+  const appName = params.get("require_two_factor") === "1" ? params.get("client_name") : null;
 
   if (forced) {
     return (
-      <AuthFrame title={title} description={description}>
+      <AuthFrame
+        title={title}
+        description={
+          appName ? `${appName} requires two-factor authentication. ${description}` : description
+        }
+      >
         <OtpFlow />
       </AuthFrame>
     );

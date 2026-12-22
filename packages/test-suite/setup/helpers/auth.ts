@@ -1,5 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { OpaqueClient } from '@DarkAuth/api/src/lib/opaque/opaque-ts-wrapper.ts';
+import { eq } from 'drizzle-orm';
+import { otpConfigs } from '@DarkAuth/api/src/db/schema.ts';
 import { setUserPasswordResetRequired } from '@DarkAuth/api/src/models/users.ts';
 import { toBase64Url, fromBase64Url, sha256Base64Url } from '@DarkAuth/api/src/utils/crypto.ts';
 import { totp, base32 } from '@DarkAuth/api/src/utils/totp.ts';
@@ -197,6 +199,23 @@ export async function getAdminSession(
   };
 }
 
+export function rememberAdminOtpSecret(
+  servers: TestServers,
+  admin: { email: string },
+  secret: string
+): void {
+  adminOtpSecrets.set(`${servers.adminUrl}|${admin.email}`, secret);
+}
+
+async function reusableAdminOtpCode(servers: TestServers, secret: string): Promise<string> {
+  await servers
+    .getContext()
+    .db.update(otpConfigs)
+    .set({ lastUsedStep: null })
+    .where(eq(otpConfigs.cohort, 'admin'));
+  return totp(base32.decode(secret), Math.floor(Date.now() / 1000), 30, 6, 'sha1').code;
+}
+
 export function getCachedAdminOtpSecret(
   servers: TestServers,
   admin: { email: string }
@@ -229,9 +248,7 @@ export async function completeAdminOtpForPage(
       secret = await initAdminOtpSecret(servers, admin, refreshed);
     }
   }
-  const secretBuf = base32.decode(secret);
-  const now = Math.floor(Date.now() / 1000);
-  const { code } = totp(secretBuf, now, 30, 6, 'sha1');
+  const code = await reusableAdminOtpCode(servers, secret);
   const verifyRes = await fetch(`${servers.adminUrl}/admin/otp/verify`, {
     method: 'POST',
     headers: requireAdminSessionHeaders(entry, {
@@ -290,9 +307,7 @@ async function ensureAdminOtpVerified(
     }
     updateSessionFromResponse(entry, verifyRes);
   } else {
-    const secretBuf = base32.decode(secret);
-    const now = Math.floor(Date.now() / 1000);
-    const { code } = totp(secretBuf, now, 30, 6, 'sha1');
+    const code = await reusableAdminOtpCode(servers, secret);
     const verifyRes = await fetch(`${servers.adminUrl}/admin/otp/verify`, {
       method: 'POST',
       headers: requireAdminSessionHeaders(entry, {
@@ -720,7 +735,7 @@ export async function establishAdminSession(
     if (!csrfToken) throw new Error('admin csrf cookie missing');
     let verified = false;
     if (secret) {
-      const code = totp(base32.decode(secret), Math.floor(Date.now() / 1000), 30, 6, 'sha1').code;
+      const code = await reusableAdminOtpCode(servers, secret);
       const verifyRes = await page.request.post(`${servers.adminUrl}/admin/otp/verify`, {
         headers: {
           Origin: servers.adminUrl,

@@ -791,3 +791,70 @@ test("approving in a new organization does not carry scopes from the previous on
     await cleanup();
   }
 });
+
+test("clients that require two-factor only issue codes to verified sessions", async () => {
+  const { context, cleanup } = await createContext();
+  try {
+    await createUser(context);
+    const passwordOnly = { ...signIn("sign-in-a"), otpVerified: false };
+    await insertSession(context, "current", passwordOnly);
+    const base = {
+      type: "confidential" as const,
+      requirePkce: false,
+      requireOrganizationSelection: false,
+      redirectUris: ["https://atlas.example/callback"],
+      scopes: ["openid", "profile"],
+    };
+    await createClient(context, { ...base, clientId: "relaxed", name: "Relaxed" });
+    await createClient(context, {
+      ...base,
+      clientId: "atlas",
+      name: "Atlas",
+      requireTwoFactor: true,
+    });
+    const finalize = (request: URL, fields: Record<string, string> = { approve: "true" }) =>
+      call(postAuthorizeFinalize, context, {
+        method: "POST",
+        url: "/authorize/finalize",
+        sessionId: "current",
+        body: new URLSearchParams({
+          request_id: request.searchParams.get("request_id") as string,
+          ...fields,
+        }),
+      });
+
+    const relaxed = await authorize(context, { client_id: "relaxed" });
+    assert.equal(relaxed.searchParams.get("require_two_factor"), null);
+    assert.equal((await finalize(relaxed)).statusCode, 200);
+
+    await recordUserClientConsent(context, {
+      userSub: "user-sub",
+      clientId: "atlas",
+      scope: "openid profile",
+      organizationId: null,
+    });
+    const strict = await authorize(context, {});
+    assert.equal(strict.searchParams.get("require_two_factor"), "1");
+    assert.equal(strict.searchParams.get("auto_finalize"), "1");
+    const refusal = { code: "two_factor_required", statusCode: 403 };
+    await assert.rejects(finalize(strict), refusal);
+    await assert.rejects(finalize(strict, { approve: "true", automatic: "true" }), refusal);
+    const codes = await context.db.query.authCodes.findMany();
+    assert.deepEqual(
+      codes.map((code) => code.clientId),
+      ["relaxed"]
+    );
+
+    const silent = await authorize(context, { prompt: "none" });
+    assert.equal(silent.searchParams.get("error"), "login_required");
+    const denied = await finalize(await authorize(context, {}), { approve: "false" });
+    assert.equal((denied.json as { error: string }).error, "access_denied");
+
+    await updateSession(context, "current", { ...passwordOnly, otpVerified: true });
+    assert.equal((await finalize(strict, { approve: "true", automatic: "true" })).statusCode, 200);
+    const verifiedSilent = await authorize(context, { prompt: "none" });
+    assert.equal(verifiedSilent.searchParams.get("error"), null);
+  } finally {
+    await cleanup();
+  }
+});
