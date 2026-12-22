@@ -1,0 +1,100 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--da-space-2);
+  min-height: var(--da-control-standard);
+  padding: 0 var(--da-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--da-control-radius);
+  background: transparent;
+  color: var(--da-color-text);
+  font: inherit;
+  font-size: var(--da-font-sm);
+  font-weight: var(--da-font-weight-medium);
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--da-transition),
+    border-color var(--da-transition);
+}
+
+.button svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.compact {
+  min-height: var(--da-control-compact);
+  padding: 0 var(--da-space-3);
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.primary {
+  background: var(--da-color-action);
+  color: var(--da-color-action-text);
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--da-color-action-hover);
+}
+
+.authorize {
+  background: var(--da-color-authorize);
+  color: var(--da-color-authorize-text);
+}
+
+.authorize:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--da-color-authorize) 88%, var(--da-color-text));
+}
+
+.secondary {
+  border-color: var(--da-color-border-strong);
+  background: var(--da-color-surface);
+}
+
+.secondary:hover:not(:disabled),
+.ghost:hover:not(:disabled),
+.ghost[data-state="open"] {
+  background: var(--da-color-surface-raised);
+}
+
+.danger {
+  background: var(--da-color-danger);
+  color: var(--da-color-danger-text);
+}
+
+.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--da-color-danger) 88%, var(--da-color-text));
+}
+
+.icon {
+  width: var(--da-control-standard);
+  padding: 0;
+}
+
+.icon.compact {
+  width: var(--da-control-compact);
+}
+
+@media (pointer: coarse) {
+  .button {
+    min-height: var(--da-control-touch);
+  }
+
+  .icon,
+  .icon.compact {
+    width: var(--da-control-touch);
+  }
+}

@@ -1,0 +1,85 @@
+import type { FormEventHandler, ReactNode } from "react";
+import { cx } from "../cx";
+import styles from "./Page.module.css";
+
+export function Page({ children, narrow }: { children: ReactNode; narrow?: boolean }) {
+  return <div className={cx(styles.page, narrow && styles.narrow)}>{children}</div>;
+}
+
+export function PageHeader({
+  title,
+  description,
+  actions,
+  back,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  back?: ReactNode;
+}) {
+  return (
+    <header className={styles.header}>
+      <div className={styles.heading}>
+        {back && <div className={styles.back}>{back}</div>}
+        <h1>{title}</h1>
+        {description && <p>{description}</p>}
+      </div>
+      {actions && <div className={styles.actions}>{actions}</div>}
+    </header>
+  );
+}
+
+export function Section({
+  title,
+  description,
+  actions,
+  flush,
+  className,
+  children,
+}: {
+  title?: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  flush?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <section className={cx(styles.section, className)}>
+      {(title || actions) && (
+        <div className={styles.sectionHeader}>
+          <div className={styles.heading}>
+            {title && <h2>{title}</h2>}
+            {description && <p>{description}</p>}
+          </div>
+          {actions && <div className={styles.actions}>{actions}</div>}
+        </div>
+      )}
+      {children && <div className={cx(styles.sectionBody, flush && styles.flush)}>{children}</div>}
+    </section>
+  );
+}
+
+export function Form({
+  onSubmit,
+  children,
+  className,
+}: {
+  onSubmit: FormEventHandler<HTMLFormElement>;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <form noValidate onSubmit={onSubmit} className={cx(styles.form, className)}>
+      {children}
+    </form>
+  );
+}
+
+export function FieldGrid({ children }: { children: ReactNode }) {
+  return <div className={styles.fieldGrid}>{children}</div>;
+}
+
+export function ActionBar({ children, sticky }: { children: ReactNode; sticky?: boolean }) {
+  return <div className={cx(styles.actionBar, sticky && styles.sticky)}>{children}</div>;
+}
