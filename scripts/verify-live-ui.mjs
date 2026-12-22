@@ -79,14 +79,13 @@ export async function checkSite({ origin, releases, fetchImpl = fetch }) {
   };
 
   const page = await get("/");
-  let release;
+  // Releases that did not touch the login pages share them, so list them all.
+  const matching = [];
   for (const directory of releases) {
-    if (digest(await readFile(join(directory, UI, "index.html"))) === digest(page)) {
-      release = directory;
-      break;
-    }
+    if (digest(await readFile(join(directory, UI, "index.html"))) === digest(page)) matching.push(directory);
   }
-  if (!release) return { problems: ["index.html matches no recent release"] };
+  if (matching.length === 0) return { problems: ["index.html matches no recent release"] };
+  const release = matching.at(-1);
 
   // The server answers /config.js itself, over the copy in the UI folder.
   const files = (await listFiles(join(release, UI))).filter(
@@ -118,7 +117,7 @@ export async function checkSite({ origin, releases, fetchImpl = fetch }) {
   } catch (error) {
     problems.push(error.message);
   }
-  return { files: files.length, problems, release: basename(release) };
+  return { files: files.length, matching: matching.map((directory) => basename(directory)), problems };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -131,5 +130,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     for (const problem of result.problems) console.error(`::error::${site}: ${problem}`);
     process.exit(1);
   }
-  console.log(`${site} serves release ${result.release} unchanged (${result.files} files and config.js).`);
+  console.log(
+    `${site} serves the login pages of ${result.matching.join(", ")} unchanged (${result.files} files and config.js).`,
+  );
 }
