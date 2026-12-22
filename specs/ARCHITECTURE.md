@@ -5,6 +5,7 @@
 - `packages/api`: Node.js HTTP runtime, installer, domain models, protocol services, and database schema.
 - `packages/user-ui`: React user, authorization, account, and key-unlock UI.
 - `packages/admin-ui`: React installation and administration UI.
+- `packages/ui`: shared design system and component gallery for both UIs.
 - `packages/opaque-ts`: shared OPAQUE client/server implementation.
 - `packages/darkauth-client`: browser integration for OIDC and optional ZK key delivery.
 - `packages/darkauth-mock`: configurable OIDC provider for local application development.
@@ -74,6 +75,7 @@ Database-backed settings override shared runtime behavior after initialization. 
 - Add domain persistence in a model before exposing it through a controller.
 - Keep route registration declarative and place endpoint behavior in a controller.
 - Reuse the context rather than introducing global dependencies.
+- Take UI controls and styles from `packages/ui`; follow [`features/design-system.md`](features/design-system.md).
 - Update `DATA_MODEL.md` for schema-domain or ownership changes.
 - Update `CORE.md` for changes to public protocol behavior or security invariants.
 - Add end-to-end coverage for cross-package flows and focused tests beside API/UI code for local behavior.

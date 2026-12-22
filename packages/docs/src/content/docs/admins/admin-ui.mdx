@@ -20,16 +20,18 @@ Use read access for support and audit roles that do not need to mutate the syste
 
 The main admin navigation is organized around the operational model:
 
-- Dashboard for high-level status.
+- Dashboard for totals, things that need attention, and recent activity.
 - Identity for users, organizations, roles, and permissions.
-- OAuth for clients and signing keys.
-- Settings for admin users, audit logs, branding, email templates, and system settings.
+- Apps and sign-in for clients, federation, SCIM tokens, and signing keys.
+- System for admin users, audit logs, branding, email templates, and settings.
 
-The UI is intentionally dense. Admins often need to compare lists, inspect details, and perform repeated actions. Pages use shared tables, pagination, row actions, and compact layouts to support that work.
+Lists work the same way everywhere: search, sort, then select a name to open it. Other actions are in the menu at the end of each row. Anything that deletes or revokes asks you to confirm first.
 
-## Preview and install states
+Your own password, two-factor authentication, and release notes are in the account menu at the bottom of the navigation.
 
-The admin app also supports special states. Before initialization, the admin port serves the install flow. There is also a preview route used for branding and UI inspection. These states should not be confused with normal authenticated administration.
+## Install state
+
+Before initialization, the admin port serves the install flow instead of the normal admin panel.
 
 ## Session safety
 

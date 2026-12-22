@@ -14,7 +14,7 @@
   width: 100%;
   border: 1px solid var(--da-color-border);
   border-radius: var(--da-radius-md);
-  background: #ffffff;
+  background: Canvas;
 }
 
 .preview {

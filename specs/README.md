@@ -25,6 +25,7 @@ Feature specifications describe durable capabilities.
 - [`features/administration.md`](features/administration.md): installer and administration surfaces.
 - [`features/user-key-management.md`](features/user-key-management.md): account keys, envelopes, recovery, and trusted-device unlock.
 - [`features/zero-knowledge-key-delivery.md`](features/zero-knowledge-key-delivery.md): v2 CAK delivery and explicit v1 DRK compatibility.
+- [`features/design-system.md`](features/design-system.md): shared component library, page standards, and accessibility rules.
 - [`features/branding-and-email.md`](features/branding-and-email.md): semantic branding, assets, outbound email, and templates.
 - [`features/audit-and-logging.md`](features/audit-and-logging.md): audit records, export, structured logging, and redaction.
 - [`features/installation-and-operations.md`](features/installation-and-operations.md): bootstrap, storage modes, runtime, and deployment constraints.
@@ -46,6 +47,7 @@ Task specifications are temporary implementation plans. Active tasks belong in `
 - [`tasks_completed/06-user-admin-ux-and-branding.md`](tasks_completed/06-user-admin-ux-and-branding.md)
 - [`tasks_completed/07-rp-initiated-logout.md`](tasks_completed/07-rp-initiated-logout.md)
 - [`tasks_completed/08-darkauth-mock.md`](tasks_completed/08-darkauth-mock.md)
+- [`tasks_completed/09-shared-design-system.md`](tasks_completed/09-shared-design-system.md)
 
 ## Lifecycle
 
