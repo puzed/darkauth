@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   root: resolve(import.meta.dirname, "gallery"),
+  base: "./",
   plugins: [react()],
   build: { outDir: resolve(import.meta.dirname, "dist"), emptyOutDir: true },
 });

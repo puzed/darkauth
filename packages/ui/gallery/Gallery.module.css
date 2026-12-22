@@ -1,0 +1,41 @@
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--da-space-3);
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: var(--da-space-4);
+  padding: 0;
+  margin: 0;
+  font-size: var(--da-font-xs);
+  list-style: none;
+}
+
+.swatches span {
+  display: block;
+  height: 3.5rem;
+  margin-bottom: var(--da-space-1);
+  border: 1px solid var(--da-color-border);
+  border-radius: var(--da-radius-md);
+}
+
+.brandControl {
+  display: flex;
+  align-items: center;
+  gap: var(--da-space-3);
+  margin-bottom: var(--da-space-2);
+  font-size: var(--da-font-sm);
+}
+
+.brandControl input {
+  width: 2.5rem;
+  height: 2rem;
+  padding: 2px;
+  border: 1px solid var(--da-color-input-border);
+  border-radius: var(--da-radius-sm);
+  background: var(--da-color-input-bg);
+}

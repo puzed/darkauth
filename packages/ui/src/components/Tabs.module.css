@@ -1,0 +1,44 @@
+.list {
+  display: flex;
+  gap: var(--da-space-1);
+  padding: 2px 2px 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--da-color-border);
+  scrollbar-width: thin;
+}
+
+.trigger {
+  flex: none;
+  min-height: var(--da-control-touch);
+  padding: 0 var(--da-space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--da-color-text-muted);
+  font: inherit;
+  font-size: var(--da-font-sm);
+  font-weight: var(--da-font-weight-medium);
+  cursor: pointer;
+}
+
+.trigger:hover {
+  color: var(--da-color-text);
+}
+
+.trigger[data-state="active"] {
+  border-bottom-color: var(--da-color-action);
+  color: var(--da-color-text);
+}
+
+.trigger:focus-visible {
+  outline-offset: -2px;
+}
+
+.trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.content {
+  padding-top: var(--da-space-6);
+}

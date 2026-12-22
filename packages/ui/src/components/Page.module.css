@@ -1,0 +1,133 @@
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--da-space-6);
+  width: 100%;
+  text-align: left;
+}
+
+.narrow {
+  max-width: 48rem;
+}
+
+.header,
+.sectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--da-space-3) var(--da-space-4);
+}
+
+.heading {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.heading h1,
+.heading h2,
+.heading p {
+  margin: 0;
+}
+
+.heading h1 {
+  font-size: var(--da-font-2xl);
+  font-weight: var(--da-font-weight-bold);
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+.heading h2 {
+  font-size: var(--da-font-lg);
+  font-weight: var(--da-font-weight-bold);
+  line-height: 1.4;
+}
+
+.heading p {
+  max-width: 44rem;
+  margin-top: var(--da-space-1);
+  color: var(--da-color-text-muted);
+}
+
+.sectionHeader .heading p {
+  font-size: var(--da-font-sm);
+}
+
+.back {
+  margin-bottom: var(--da-space-2);
+  font-size: var(--da-font-sm);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--da-space-2);
+}
+
+.section {
+  min-width: 0;
+  border: 1px solid var(--da-color-border);
+  border-radius: var(--da-surface-radius);
+  background: var(--da-color-surface);
+  text-align: left;
+}
+
+.sectionHeader {
+  padding: var(--da-space-5) var(--da-space-6) 0;
+}
+
+.sectionBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--da-space-5);
+  padding: var(--da-space-5) var(--da-space-6) var(--da-space-6);
+}
+
+.flush {
+  gap: 0;
+  padding: var(--da-space-3) 0 0;
+}
+
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--da-space-5);
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  align-items: start;
+  gap: var(--da-space-5);
+}
+
+.actionBar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--da-space-2);
+}
+
+.sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: var(--da-space-3) 0;
+  border-top: 1px solid var(--da-color-border);
+  background: var(--da-color-page);
+}
+
+@media (max-width: 640px) {
+  .sectionHeader {
+    padding: var(--da-space-4) var(--da-space-4) 0;
+  }
+
+  .sectionBody {
+    padding: var(--da-space-4);
+  }
+
+  .flush {
+    padding: var(--da-space-3) 0 0;
+  }
+}

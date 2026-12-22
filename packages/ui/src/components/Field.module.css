@@ -1,0 +1,140 @@
+.field {
+  display: grid;
+  gap: var(--da-space-2);
+  min-width: 0;
+  text-align: left;
+}
+
+.label {
+  color: var(--da-color-text);
+  font-size: var(--da-font-sm);
+  font-weight: var(--da-font-weight-medium);
+}
+
+.optional,
+.hint {
+  color: var(--da-color-text-muted);
+  font-weight: var(--da-font-weight-normal);
+}
+
+.hint,
+.error {
+  font-size: var(--da-font-xs);
+}
+
+.error {
+  color: var(--da-color-danger);
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.control {
+  width: 100%;
+  min-height: var(--da-control-standard);
+  padding: 0 var(--da-space-3);
+  border: 1px solid var(--da-color-input-border);
+  border-radius: var(--da-control-radius);
+  background: var(--da-color-input-bg);
+  color: var(--da-color-text);
+  font: inherit;
+  font-size: var(--da-font-md);
+}
+
+.control::placeholder {
+  color: var(--da-color-input-placeholder);
+  opacity: 1;
+}
+
+.control:focus-visible {
+  border-color: var(--da-color-input-focus);
+  outline: 2px solid var(--da-color-input-focus);
+  outline-offset: 0;
+}
+
+.control[aria-invalid="true"] {
+  border-color: var(--da-color-danger);
+}
+
+.control:disabled {
+  background: var(--da-color-surface-raised);
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+input.control:read-only,
+textarea.control:read-only {
+  background: var(--da-color-surface-raised);
+}
+
+.textarea {
+  padding-block: var(--da-space-3);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.wrapper {
+  position: relative;
+  display: block;
+}
+
+.hasLeading .control {
+  padding-left: 2.5rem;
+}
+
+.hasTrailing .control {
+  padding-right: 2.75rem;
+}
+
+.leading,
+.trailing {
+  position: absolute;
+  inset-block: 0;
+  display: flex;
+  align-items: center;
+  color: var(--da-color-text-muted);
+}
+
+.leading {
+  left: var(--da-space-3);
+  pointer-events: none;
+}
+
+.leading svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.trailing {
+  right: 4px;
+}
+
+.reveal {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: var(--da-radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.reveal:hover {
+  color: var(--da-color-text);
+}
+
+.code {
+  font-family: var(--font-mono);
+  font-size: var(--da-font-xl);
+  letter-spacing: 0.3em;
+  text-align: center;
+}

@@ -41,6 +41,7 @@ export function setThemePreference(preference: ThemePreference): void {
     localStorage.setItem(THEME_KEY, preference);
   } catch {}
   applyTheme(preference);
+  for (const listener of preferenceListeners) listener();
 }
 
 export function initTheme(): void {
@@ -53,13 +54,23 @@ export function initTheme(): void {
   });
 }
 
+const preferenceListeners = new Set<() => void>();
+
 function subscribe(onChange: () => void): () => void {
   const observer = new MutationObserver(onChange);
   observer.observe(document.documentElement, {
     attributes: true,
     attributeFilter: [THEME_ATTRIBUTE],
   });
-  return () => observer.disconnect();
+  preferenceListeners.add(onChange);
+  return () => {
+    observer.disconnect();
+    preferenceListeners.delete(onChange);
+  };
+}
+
+export function useThemePreference(): ThemePreference {
+  return useSyncExternalStore(subscribe, getThemePreference);
 }
 
 export function useTheme(): Theme {
