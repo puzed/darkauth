@@ -645,9 +645,6 @@ importers:
       opaque-ts:
         specifier: workspace:*
         version: link:../opaque-ts
-      qrcode:
-        specifier: ^1.5.4
-        version: 1.5.4
       react:
         specifier: ^19.3.0
         version: 19.3.0
@@ -661,9 +658,6 @@ importers:
       '@biomejs/biome':
         specifier: ^2.5.14
         version: 2.5.14
-      '@types/qrcode':
-        specifier: ^1.5.5
-        version: 1.5.6
       '@types/react':
         specifier: ^19.3.0
         version: 19.3.0

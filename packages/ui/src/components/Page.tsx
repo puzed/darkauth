@@ -1,5 +1,6 @@
-import type { FormEventHandler, ReactNode, Ref } from "react";
+import { type FormEventHandler, type ReactNode, type Ref, useId } from "react";
 import { cx } from "../cx";
+import { usePageTitle } from "../title";
 import styles from "./Page.module.css";
 
 export function Page({ children, narrow }: { children: ReactNode; narrow?: boolean }) {
@@ -17,6 +18,7 @@ export function PageHeader({
   actions?: ReactNode;
   back?: ReactNode;
 }) {
+  usePageTitle(title);
   return (
     <header className={styles.header}>
       <div className={styles.heading}>
@@ -44,12 +46,13 @@ export function Section({
   className?: string;
   children?: ReactNode;
 }) {
+  const id = useId();
   return (
-    <section className={cx(styles.section, className)}>
+    <section aria-labelledby={title ? id : undefined} className={cx(styles.section, className)}>
       {(title || actions) && (
         <div className={styles.sectionHeader}>
           <div className={styles.heading}>
-            {title && <h2>{title}</h2>}
+            {title && <h2 id={id}>{title}</h2>}
             {description && <p>{description}</p>}
           </div>
           {actions && <div className={styles.actions}>{actions}</div>}

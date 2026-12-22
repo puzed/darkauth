@@ -1,4 +1,5 @@
 import { brandingCssVariables } from "@DarkAuth/branding";
+import { setSiteTitle } from "@DarkAuth/ui";
 import { getTheme } from "@DarkAuth/ui/theme";
 import { useEffect, useState } from "react";
 
@@ -108,7 +109,7 @@ export function useBranding() {
       const b = cfg?.branding;
       if (!b) return;
 
-      if (b.identity?.title) document.title = b.identity.title;
+      if (b.identity?.title) setSiteTitle(b.identity.title);
 
       const theme = document.documentElement.getAttribute("data-da-theme");
       const isDark = theme === "dark";

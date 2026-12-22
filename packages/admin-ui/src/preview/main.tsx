@@ -1,3 +1,4 @@
+import { ConfirmProvider } from "@DarkAuth/ui";
 import {
   Authorize,
   Dashboard,
@@ -12,8 +13,6 @@ import { defaultUnlockPolicy } from "@DarkAuth/user-ui/src/services/unlockPolicy
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import "@DarkAuth/ui/styles.css";
-import "@DarkAuth/user-ui/src/index.css";
-import "@DarkAuth/user-ui/src/App.css";
 
 type BrandingConfig = {
   identity?: { title?: string; tagline?: string };
@@ -492,7 +491,9 @@ function PreviewRoot() {
 const render = () => {
   root.render(
     <MemoryRouter key={`preview-${revision}`}>
-      <PreviewRoot />
+      <ConfirmProvider>
+        <PreviewRoot />
+      </ConfirmProvider>
     </MemoryRouter>
   );
 };

@@ -20,7 +20,7 @@
 - The account menu lists active memberships and shows the active organization. Switching revalidates membership and updates the session.
 - Profile lists the user's organizations and supports creation. A dedicated organization page shows details, security policy, roles, and members.
 - Users with `darkauth.org:manage` can invite members, assign exposed roles, remove members or roles, delete the organization, and manage Enterprise Connections.
-- Users without management permission receive a read-only organization view and do not receive protected member details.
+- Users without management permission do not receive protected member details. The page shows them the member count and their own roles, offers Leave, and hides every management control.
 - Leave, removal, and deletion preserve the last-active-organization and last-manager invariants.
 - Organization `forceOtp` is visible in organization security status and is enforced when that organization becomes active.
 
@@ -28,13 +28,15 @@
 
 - Users can review and update their display name and email address.
 - Email changes use a pending address and verification flow; the current address remains authoritative until verification completes.
-- Verification can be resent or the pending change cancelled.
+- Verification can be resent or the pending change cancelled. An unverified current address can be verified from Profile.
 - The portal does not expose administrative attributes, role definitions, or direct permission editing.
 
 ## Security
 
+- Security opens on an overview that lists unset recommended protections first, then everything else.
+- Removing a passkey, trusted device, recovery key, or key record asks for confirmation.
 - Users can change or recover an OPAQUE password without exposing it to the server.
-- OTP setup verifies the authenticator before activation and supplies backup codes. Required OTP cannot be bypassed by navigating away.
+- OTP setup verifies the authenticator before activation and supplies backup codes, which stay on screen until the user moves on. Required OTP cannot be bypassed by navigating away.
 - Recovery keys are shown only at creation and may be listed by metadata, added, used, or revoked.
 - WebAuthn credentials and passkey PRF unlock methods can be enrolled and revoked.
 - Trusted devices can hold approved key envelopes and can be reviewed or revoked. Device approval requests are explicit and short-lived.

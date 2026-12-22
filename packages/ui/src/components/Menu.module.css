@@ -98,3 +98,9 @@
     min-height: var(--da-control-touch);
   }
 }
+
+.group {
+  padding: var(--da-space-2) var(--da-space-3) var(--da-space-1);
+  color: var(--da-color-text-muted);
+  font-size: var(--da-font-xs, 0.8125rem);
+}

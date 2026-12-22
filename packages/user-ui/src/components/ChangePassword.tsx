@@ -1,9 +1,9 @@
-import { useId, useState } from "react";
+import { ActionBar, Alert, Button, Field, Form, PasswordInput } from "@DarkAuth/ui";
+import { useState } from "react";
 import apiService from "../services/api";
 import cryptoService, { fromBase64Url, sha256Base64Url, toBase64Url } from "../services/crypto";
 import opaqueService from "../services/opaque";
 import { saveUnlockedArk } from "../services/unlockedArk";
-import Button from "./Button";
 import styles from "./ChangePassword.module.css";
 
 interface ChangePasswordProps {
@@ -19,7 +19,6 @@ export default function ChangePassword({
   signInEmail,
   onSuccess,
 }: ChangePasswordProps) {
-  const uid = useId();
   const [oldPassword, setOldPassword] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -28,8 +27,6 @@ export default function ChangePassword({
   const [loading, setLoading] = useState(false);
   const [needsKeyRegen, setNeedsKeyRegen] = useState(false);
   const [pendingNewExportKey, setPendingNewExportKey] = useState<Uint8Array | null>(null);
-  const [showOldPassword, setShowOldPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
 
   const getOrCreateAccountKeyId = async () => {
     try {
@@ -146,7 +143,6 @@ export default function ChangePassword({
         await storePasswordEnvelope(recoveredDrk, keysNew.wrapKey);
         await saveUnlockedArk(sub, recoveredDrk);
 
-        // Clear all sensitive data from memory
         cryptoService.clearSensitiveData(
           regFinish.passwordKey,
           recoveredDrk,
@@ -192,109 +188,71 @@ export default function ChangePassword({
     }
   };
 
-  return (
-    <div className={styles.passwordPanel}>
-      <div className={styles.intro}>
-        <h3>Change password</h3>
-        <p>
-          DarkAuth will update your sign-in password and preserve encrypted app access when your
-          current password can unlock it.
-        </p>
+  if (needsKeyRegen) {
+    return (
+      <div className={styles.stack}>
+        {error && <Alert tone="danger">{error}</Alert>}
+        <Alert tone="warning" title="Your password changed, but your encryption key is locked">
+          The old key could not be recovered. New keys let you continue, but data encrypted with the
+          old key may no longer be readable.
+        </Alert>
+        <ActionBar>
+          <Button variant="secondary" onClick={() => setNeedsKeyRegen(false)} disabled={loading}>
+            Try again
+          </Button>
+          <Button onClick={handleGenerateNew} loading={loading}>
+            Generate new keys
+          </Button>
+        </ActionBar>
       </div>
+    );
+  }
 
-      <form className={styles.form} onSubmit={handleSubmit} noValidate>
-        <div className={styles.formGroup}>
-          <label htmlFor={`${uid}-old`}>Current password</label>
-          <div className={styles.passwordField}>
-            <input
-              type={showOldPassword ? "text" : "password"}
-              id={`${uid}-old`}
-              value={oldPassword}
-              onChange={(e) => setOldPassword(e.target.value)}
-              placeholder="Enter your current password"
-              className={error?.includes("Current password") ? styles.inputError : ""}
-              disabled={loading}
-              autoComplete="current-password"
-              required
-            />
-            <button
-              type="button"
-              className={styles.toggle}
-              onClick={() => setShowOldPassword((value) => !value)}
-            >
-              {showOldPassword ? "Hide" : "Show"}
-            </button>
-          </div>
-        </div>
+  const currentError = !!error?.includes("Current password");
+  const newError = !!error?.includes("Password must");
+  const confirmError = !!error?.includes("match");
 
-        <div className={styles.formGroup}>
-          <label htmlFor={`${uid}-new`}>New password</label>
-          <div className={styles.passwordField}>
-            <input
-              type={showNewPassword ? "text" : "password"}
-              id={`${uid}-new`}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Create a new password"
-              className={error?.includes("Password must") ? styles.inputError : ""}
-              disabled={loading}
-              autoComplete="new-password"
-              required
-            />
-            <button
-              type="button"
-              className={styles.toggle}
-              onClick={() => setShowNewPassword((value) => !value)}
-            >
-              {showNewPassword ? "Hide" : "Show"}
-            </button>
-          </div>
-          <div className={styles.helpText}>Must be at least 12 characters</div>
-        </div>
-
-        <div className={styles.formGroup}>
-          <label htmlFor={`${uid}-confirm`}>Confirm new password</label>
-          <input
-            type={showNewPassword ? "text" : "password"}
-            id={`${uid}-confirm`}
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            placeholder="Re-enter your new password"
-            className={error?.includes("match") ? styles.inputError : ""}
-            disabled={loading}
-            autoComplete="new-password"
-            required
-          />
-        </div>
-
-        {error && <div className={styles.errorMessage}>{error}</div>}
-        {info && !needsKeyRegen && <div className={styles.successMessage}>{info}</div>}
-
-        <Button type="submit" variant="primary" fullWidth disabled={loading}>
-          {loading ? (
-            <>
-              <span className="loading-spinner" />
-              Updating password...
-            </>
-          ) : (
-            "Update password"
-          )}
+  return (
+    <Form className={styles.stack} onSubmit={handleSubmit}>
+      {error && !currentError && !newError && !confirmError && <Alert tone="danger">{error}</Alert>}
+      {info && <Alert tone="success">{info}</Alert>}
+      <Field label="Current password" error={currentError ? error : null} required>
+        <PasswordInput
+          value={oldPassword}
+          onChange={(event) => setOldPassword(event.target.value)}
+          placeholder="Enter your current password"
+          disabled={loading}
+          autoComplete="current-password"
+        />
+      </Field>
+      <Field
+        label="New password"
+        hint="Must be at least 12 characters"
+        error={newError ? error : null}
+        required
+      >
+        <PasswordInput
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          placeholder="Create a new password"
+          disabled={loading}
+          autoComplete="new-password"
+        />
+      </Field>
+      <Field label="Confirm new password" error={confirmError ? error : null} required>
+        <PasswordInput
+          value={confirm}
+          onChange={(event) => setConfirm(event.target.value)}
+          placeholder="Enter it again"
+          disabled={loading}
+          autoComplete="new-password"
+        />
+      </Field>
+      <ActionBar>
+        <Button type="submit" loading={loading}>
+          {loading ? "Updating password..." : "Update password"}
         </Button>
-      </form>
-
-      {needsKeyRegen && (
-        <div className={styles.recoveryChoice}>
-          <p>Your encryption key could not be recovered. You can generate new keys to continue.</p>
-          <div className={styles.actions}>
-            <Button type="button" variant="secondary" onClick={() => setNeedsKeyRegen(false)}>
-              Try again
-            </Button>
-            <Button type="button" variant="success" onClick={handleGenerateNew}>
-              Generate new keys
-            </Button>
-          </div>
-        </div>
-      )}
-    </div>
+      </ActionBar>
+    </Form>
   );
 }

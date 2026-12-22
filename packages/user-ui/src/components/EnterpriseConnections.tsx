@@ -1,3 +1,24 @@
+import {
+  ActionBar,
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  Copyable,
+  DetailList,
+  EmptyState,
+  Field,
+  FieldGrid,
+  Form,
+  Input,
+  ItemList,
+  LoadingState,
+  PasswordInput,
+  RowMenu,
+  Section,
+  toast,
+  useConfirm,
+} from "@DarkAuth/ui";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import apiService, {
   type OrgFederationConnection,
@@ -6,47 +27,16 @@ import apiService, {
   type OrgScimConnection,
   type OrgScimToken,
 } from "../services/api";
-import Button from "./Button";
 import styles from "./EnterpriseConnections.module.css";
-import { EmptyState, PortalSection, StatusPill } from "./Portal";
 
 interface EnterpriseConnectionsProps {
   organizationId: string;
 }
 
-interface CopyFieldProps {
-  label: string;
-  value: string;
-}
-
-function CopyField({ label, value }: CopyFieldProps) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      setCopied(false);
-    }
-  };
-  return (
-    <div className={styles.copyField}>
-      <div className={styles.copyFieldBody}>
-        <span className={styles.copyLabel}>{label}</span>
-        <code className={styles.copyValue}>{value}</code>
-      </div>
-      <Button type="button" variant="secondary" onClick={copy}>
-        {copied ? "Copied" : "Copy"}
-      </Button>
-    </div>
-  );
-}
-
-function domainStatusTone(status: string): "ready" | "action" | "neutral" {
-  if (status === "verified") return "ready";
-  if (status === "failed") return "action";
-  return "neutral";
+function domainStatusTone(status: string) {
+  if (status === "verified") return "success";
+  if (status === "failed") return "danger";
+  return "warning";
 }
 
 function isForbidden(err: unknown) {
@@ -68,10 +58,10 @@ const emptyConnectionInput: OrgFederationConnectionInput = {
 };
 
 export default function EnterpriseConnections({ organizationId }: EnterpriseConnectionsProps) {
+  const confirm = useConfirm();
   const [managed, setManaged] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const [federationConnections, setFederationConnections] = useState<OrgFederationConnection[]>([]);
@@ -135,7 +125,6 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
   const selectFederation = async (connection: OrgFederationConnection) => {
     setCreatingFederation(false);
     setSelectedFederationId(connection.id);
-    setMessage(null);
     setError(null);
     try {
       const full = await apiService.getOrgFederationConnection(organizationId, connection.id);
@@ -164,7 +153,6 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
     setSelectedFederationId(null);
     setFederationForm(emptyConnectionInput);
     setDomains([]);
-    setMessage(null);
     setError(null);
   };
 
@@ -173,7 +161,6 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
     if (!federationForm.name.trim()) return;
     setSubmitting(true);
     setError(null);
-    setMessage(null);
     try {
       const { clientSecret, ...rest } = federationForm;
       const payload: OrgFederationConnectionInput = {
@@ -183,7 +170,7 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
       };
       if (creatingFederation) {
         const created = await apiService.createOrgFederationConnection(organizationId, payload);
-        setMessage("SSO connection created.");
+        toast({ title: "SSO connection created" });
         const list = await apiService.getOrgFederationConnections(organizationId);
         setFederationConnections(list);
         await selectFederation(created);
@@ -193,7 +180,7 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
           selectedFederationId,
           payload
         );
-        setMessage("SSO connection updated.");
+        toast({ title: "SSO connection updated" });
         const list = await apiService.getOrgFederationConnections(organizationId);
         setFederationConnections(list);
       }
@@ -205,7 +192,13 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
   };
 
   const deleteFederation = async (connection: OrgFederationConnection) => {
-    if (!window.confirm(`Delete SSO connection ${connection.name}?`)) return;
+    const confirmed = await confirm({
+      title: `Delete ${connection.name}?`,
+      description: "Members can no longer sign in through this provider.",
+      confirmLabel: "Delete connection",
+      danger: true,
+    });
+    if (!confirmed) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -215,7 +208,7 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
       setDomains([]);
       const list = await apiService.getOrgFederationConnections(organizationId);
       setFederationConnections(list);
-      setMessage("SSO connection deleted.");
+      toast({ title: "SSO connection deleted" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to delete SSO connection.");
     } finally {
@@ -245,7 +238,13 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
 
   const removeDomain = async (domain: OrgFederationDomain) => {
     if (!selectedFederationId) return;
-    if (!window.confirm(`Remove domain ${domain.domain}?`)) return;
+    const confirmed = await confirm({
+      title: `Remove ${domain.domain}?`,
+      description: "People with this email domain stop being sent to this connection.",
+      confirmLabel: "Remove domain",
+      danger: true,
+    });
+    if (!confirmed) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -287,13 +286,12 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
     if (!scimName.trim()) return;
     setSubmitting(true);
     setError(null);
-    setMessage(null);
     try {
       await apiService.createOrgScimConnection(organizationId, scimName.trim());
       setScimName("");
       const list = await apiService.getOrgScimConnections(organizationId);
       setScimConnections(list);
-      setMessage("SCIM connection created.");
+      toast({ title: "SCIM connection created" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create SCIM connection.");
     } finally {
@@ -302,19 +300,20 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
   };
 
   const deleteScim = async (connection: OrgScimConnection) => {
-    if (
-      !window.confirm(
-        `Delete SCIM connection ${connection.name}? This stops directory provisioning but does not deactivate existing members.`
-      )
-    )
-      return;
+    const confirmed = await confirm({
+      title: `Delete ${connection.name}?`,
+      description: "Directory provisioning stops. Existing members keep their access.",
+      confirmLabel: "Delete connection",
+      danger: true,
+    });
+    if (!confirmed) return;
     setSubmitting(true);
     setError(null);
     try {
       await apiService.deleteOrgScimConnection(organizationId, connection.id);
       const list = await apiService.getOrgScimConnections(organizationId);
       setScimConnections(list);
-      setMessage("SCIM connection deleted.");
+      toast({ title: "SCIM connection deleted" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to delete SCIM connection.");
     } finally {
@@ -350,8 +349,13 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
   };
 
   const revokeScimToken = async (connection: OrgScimConnection, token: OrgScimToken) => {
-    if (!window.confirm("Revoke this SCIM bearer token? The IdP using it will stop syncing."))
-      return;
+    const confirmed = await confirm({
+      title: "Revoke this bearer token?",
+      description: "The identity provider using it will stop syncing.",
+      confirmLabel: "Revoke token",
+      danger: true,
+    });
+    if (!confirmed) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -368,444 +372,360 @@ export default function EnterpriseConnections({ organizationId }: EnterpriseConn
   const scimBaseUrl = (connection: OrgScimConnection) =>
     connection.baseUrl || `${window.location.origin}/scim/v2`;
 
-  if (loading) {
-    return (
-      <EmptyState
-        title="Loading enterprise connections"
-        text="Fetching SSO and directory provisioning configuration."
-      />
-    );
-  }
+  if (loading) return <LoadingState label="Loading enterprise connections" />;
 
   if (managed === false) {
     return (
-      <EmptyState
-        title="Enterprise Connections unavailable"
-        text="You need organization management permission to configure SSO and SCIM for this organization."
-      />
+      <EmptyState title="Enterprise Connections unavailable">
+        You need organization management permission to configure SSO and SCIM for this organization.
+      </EmptyState>
     );
   }
 
+  const updateForm = (changes: Partial<OrgFederationConnectionInput>) =>
+    setFederationForm((current) => ({ ...current, ...changes }));
+  const closeForm = () => {
+    setCreatingFederation(false);
+    setSelectedFederationId(null);
+    setError(null);
+  };
+  const editing = creatingFederation || !!selectedFederationId;
+
   return (
-    <div className={styles.area}>
-      {error ? <p className={styles.error}>{error}</p> : null}
-      {message ? <p className={styles.success}>{message}</p> : null}
+    <div className={styles.stack}>
+      {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <PortalSection
-        id="enterprise-sso"
-        title="Single Sign-On (SSO)"
-        description="Connect your identity provider over OIDC so members can sign in with your IdP."
-        actions={
-          <Button type="button" variant="primary" onClick={startCreateFederation}>
-            New connection
-          </Button>
-        }
-      >
-        <div className={styles.list}>
-          {federationConnections.length === 0 && !creatingFederation ? (
-            <EmptyState
-              title="No SSO connections"
-              text="Create an OIDC connection to enable enterprise sign-in for this organization."
-            />
-          ) : (
-            federationConnections.map((connection) => (
-              <div key={connection.id} className={styles.card}>
-                <div className={styles.cardHeader}>
-                  <div className={styles.cardTitle}>
-                    <strong>{connection.name}</strong>
-                    <small className={styles.muted}>
-                      {connection.issuer || connection.discoveryUrl}
-                    </small>
-                  </div>
-                  <div className={styles.cardActions}>
-                    <StatusPill tone={connection.enabled ? "ready" : "neutral"}>
-                      {connection.enabled ? "Enabled" : "Disabled"}
-                    </StatusPill>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => selectFederation(connection)}
-                    >
-                      {selectedFederationId === connection.id ? "Editing" : "Edit"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="danger"
-                      disabled={submitting}
-                      onClick={() => deleteFederation(connection)}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-
-        {creatingFederation || selectedFederationId ? (
-          <form className={styles.form} onSubmit={submitFederation}>
-            <h4 className={styles.formTitle}>
-              {creatingFederation ? "New OIDC connection" : "Edit OIDC connection"}
-            </h4>
-            <label className={styles.field}>
-              <span>Connection name</span>
-              <input
-                type="text"
-                value={federationForm.name}
-                onChange={(event) =>
-                  setFederationForm((current) => ({ ...current, name: event.target.value }))
-                }
-                placeholder="Acme Okta"
-              />
-            </label>
-            <label className={styles.field}>
-              <span>Discovery URL</span>
-              <input
-                type="url"
-                value={federationForm.discoveryUrl || ""}
-                onChange={(event) =>
-                  setFederationForm((current) => ({ ...current, discoveryUrl: event.target.value }))
-                }
-                placeholder="https://idp.example.com/.well-known/openid-configuration"
-              />
-            </label>
-            <div className={styles.fieldRow}>
-              <label className={styles.field}>
-                <span>Client ID</span>
-                <input
-                  type="text"
-                  value={federationForm.clientId || ""}
-                  onChange={(event) =>
-                    setFederationForm((current) => ({ ...current, clientId: event.target.value }))
-                  }
+      {editing ? (
+        <>
+          <Section title={creatingFederation ? "New OIDC connection" : "Edit OIDC connection"}>
+            <Form onSubmit={submitFederation}>
+              <Field label="Connection name" required>
+                <Input
+                  value={federationForm.name}
+                  onChange={(event) => updateForm({ name: event.target.value })}
+                  placeholder="Acme Okta"
                 />
-              </label>
-              <label className={styles.field}>
-                <span>Client secret</span>
-                <input
-                  type="password"
-                  value={federationForm.clientSecret || ""}
-                  onChange={(event) =>
-                    setFederationForm((current) => ({
-                      ...current,
-                      clientSecret: event.target.value,
-                    }))
-                  }
-                  placeholder={creatingFederation ? "" : "Leave blank to keep current secret"}
-                  autoComplete="new-password"
+              </Field>
+              <Field label="Discovery URL">
+                <Input
+                  type="url"
+                  value={federationForm.discoveryUrl || ""}
+                  onChange={(event) => updateForm({ discoveryUrl: event.target.value })}
+                  placeholder="https://idp.example.com/.well-known/openid-configuration"
                 />
-              </label>
-            </div>
-            <div className={styles.fieldRow}>
-              <label className={styles.field}>
-                <span>Email claim</span>
-                <input
-                  type="text"
-                  value={federationForm.emailClaim || ""}
-                  onChange={(event) =>
-                    setFederationForm((current) => ({ ...current, emailClaim: event.target.value }))
-                  }
-                />
-              </label>
-              <label className={styles.field}>
-                <span>Name claim</span>
-                <input
-                  type="text"
-                  value={federationForm.nameClaim || ""}
-                  onChange={(event) =>
-                    setFederationForm((current) => ({ ...current, nameClaim: event.target.value }))
-                  }
-                />
-              </label>
-              <label className={styles.field}>
-                <span>Subject claim</span>
-                <input
-                  type="text"
-                  value={federationForm.subjectClaim || ""}
-                  onChange={(event) =>
-                    setFederationForm((current) => ({
-                      ...current,
-                      subjectClaim: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-            </div>
-            <div className={styles.toggles}>
-              <label className={styles.toggle}>
-                <input
-                  type="checkbox"
-                  checked={federationForm.jitProvisioning ?? false}
-                  onChange={(event) =>
-                    setFederationForm((current) => ({
-                      ...current,
-                      jitProvisioning: event.target.checked,
-                    }))
-                  }
-                />
-                <span>Just-in-time provisioning (create members on first login)</span>
-              </label>
-              <label className={styles.toggle}>
-                <input
-                  type="checkbox"
-                  checked={federationForm.membershipOnAuthentication ?? false}
-                  onChange={(event) =>
-                    setFederationForm((current) => ({
-                      ...current,
-                      membershipOnAuthentication: event.target.checked,
-                    }))
-                  }
-                />
-                <span>Add organization membership on authentication</span>
-              </label>
-              <label className={styles.toggle}>
-                <input
-                  type="checkbox"
-                  checked={federationForm.requireScimPreProvisioning ?? false}
-                  onChange={(event) =>
-                    setFederationForm((current) => ({
-                      ...current,
-                      requireScimPreProvisioning: event.target.checked,
-                    }))
-                  }
-                />
-                <span>Require SCIM pre-provisioning (only allow existing provisioned members)</span>
-              </label>
-              {!creatingFederation ? (
-                <label className={styles.toggle}>
-                  <input
-                    type="checkbox"
-                    checked={federationForm.enabled ?? false}
-                    onChange={(event) =>
-                      setFederationForm((current) => ({
-                        ...current,
-                        enabled: event.target.checked,
-                      }))
-                    }
+              </Field>
+              <FieldGrid>
+                <Field label="Client ID">
+                  <Input
+                    value={federationForm.clientId || ""}
+                    onChange={(event) => updateForm({ clientId: event.target.value })}
                   />
-                  <span>Connection enabled</span>
-                </label>
-              ) : null}
-            </div>
-            <div className={styles.formActions}>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={submitting || !federationForm.name.trim()}
-              >
-                {creatingFederation ? "Create connection" : "Save changes"}
-              </Button>
-            </div>
-          </form>
-        ) : null}
-
-        {selectedFederationId && !creatingFederation ? (
-          <div className={styles.domains}>
-            <h4 className={styles.formTitle}>Domains</h4>
-            <p className={styles.muted}>
-              Add the email domains your members use. Each domain must be verified with a DNS TXT
-              record before DarkAuth will route those users to this connection. Routing will not
-              activate until verification succeeds.
-            </p>
-            <form className={styles.inlineForm} onSubmit={addDomain}>
-              <input
-                type="text"
-                value={newDomain}
-                onChange={(event) => setNewDomain(event.target.value)}
-                placeholder="example.com"
+                </Field>
+                <Field
+                  label="Client secret"
+                  hint={creatingFederation ? undefined : "Leave blank to keep the current secret."}
+                >
+                  <PasswordInput
+                    value={federationForm.clientSecret || ""}
+                    onChange={(event) => updateForm({ clientSecret: event.target.value })}
+                    autoComplete="new-password"
+                  />
+                </Field>
+                <Field label="Email claim">
+                  <Input
+                    value={federationForm.emailClaim || ""}
+                    onChange={(event) => updateForm({ emailClaim: event.target.value })}
+                  />
+                </Field>
+                <Field label="Name claim">
+                  <Input
+                    value={federationForm.nameClaim || ""}
+                    onChange={(event) => updateForm({ nameClaim: event.target.value })}
+                  />
+                </Field>
+                <Field label="Subject claim">
+                  <Input
+                    value={federationForm.subjectClaim || ""}
+                    onChange={(event) => updateForm({ subjectClaim: event.target.value })}
+                  />
+                </Field>
+              </FieldGrid>
+              <Checkbox
+                label="Create members on first login"
+                hint="Just-in-time provisioning."
+                checked={federationForm.jitProvisioning ?? false}
+                onCheckedChange={(checked) => updateForm({ jitProvisioning: checked })}
               />
-              <Button type="submit" variant="secondary" disabled={submitting || !newDomain.trim()}>
-                Add domain
-              </Button>
-            </form>
-            <div className={styles.list}>
+              <Checkbox
+                label="Add organization membership on sign-in"
+                hint="Existing people join this organization when they sign in this way."
+                checked={federationForm.membershipOnAuthentication ?? false}
+                onCheckedChange={(checked) => updateForm({ membershipOnAuthentication: checked })}
+              />
+              <Checkbox
+                label="Require SCIM pre-provisioning"
+                hint="Only people your directory has already added can sign in."
+                checked={federationForm.requireScimPreProvisioning ?? false}
+                onCheckedChange={(checked) => updateForm({ requireScimPreProvisioning: checked })}
+              />
+              {!creatingFederation ? (
+                <Checkbox
+                  label="Connection enabled"
+                  hint="Turn off to stop sign-ins through this provider."
+                  checked={federationForm.enabled ?? false}
+                  onCheckedChange={(checked) => updateForm({ enabled: checked })}
+                />
+              ) : null}
+              <ActionBar>
+                <Button variant="secondary" onClick={closeForm} disabled={submitting}>
+                  {creatingFederation ? "Cancel" : "Close"}
+                </Button>
+                <Button type="submit" loading={submitting} disabled={!federationForm.name.trim()}>
+                  {creatingFederation ? "Create connection" : "Save changes"}
+                </Button>
+              </ActionBar>
+            </Form>
+          </Section>
+
+          {selectedFederationId ? (
+            <Section
+              title="Domains"
+              description="People with these email domains are sent to this connection. Each domain needs a DNS TXT record before it takes effect."
+            >
+              <Form onSubmit={addDomain} className={styles.inlineForm}>
+                <Field label="Domain">
+                  <Input
+                    value={newDomain}
+                    onChange={(event) => setNewDomain(event.target.value)}
+                    placeholder="example.com"
+                  />
+                </Field>
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  disabled={submitting || !newDomain.trim()}
+                >
+                  Add domain
+                </Button>
+              </Form>
               {domains.length === 0 ? (
-                <span className={styles.muted}>No domains added yet.</span>
+                <EmptyState title="No domains yet" />
               ) : (
                 domains.map((domain) => (
-                  <div key={domain.id} className={styles.card}>
-                    <div className={styles.cardHeader}>
-                      <div className={styles.cardTitle}>
-                        <strong>{domain.domain}</strong>
-                        {domain.lastCheckedAt ? (
-                          <small className={styles.muted}>
-                            Last checked {new Date(domain.lastCheckedAt).toLocaleString()}
-                          </small>
-                        ) : null}
-                      </div>
-                      <div className={styles.cardActions}>
-                        <StatusPill tone={domainStatusTone(domain.verificationStatus)}>
-                          {domain.verificationStatus}
-                        </StatusPill>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={submitting}
-                          onClick={() => verifyDomain(domain)}
-                        >
-                          Check / retry verification
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="danger"
-                          disabled={submitting}
-                          onClick={() => removeDomain(domain)}
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    </div>
+                  <div key={domain.id} className={styles.group}>
+                    <ItemList
+                      items={[
+                        {
+                          key: domain.id,
+                          title: domain.domain,
+                          description: domain.lastCheckedAt
+                            ? `Last checked ${new Date(domain.lastCheckedAt).toLocaleString()}`
+                            : "Not checked yet",
+                          action: (
+                            <div className={styles.actions}>
+                              <Badge tone={domainStatusTone(domain.verificationStatus)}>
+                                {domain.verificationStatus}
+                              </Badge>
+                              <Button
+                                variant="secondary"
+                                size="compact"
+                                disabled={submitting}
+                                onClick={() => verifyDomain(domain)}
+                              >
+                                Check now
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="compact"
+                                disabled={submitting}
+                                onClick={() => removeDomain(domain)}
+                              >
+                                Remove
+                              </Button>
+                            </div>
+                          ),
+                        },
+                      ]}
+                    />
                     {domain.verificationStatus !== "verified" ? (
-                      <div className={styles.dns}>
-                        <p className={styles.muted}>
-                          Add the following DNS TXT record at your domain registrar, then click
-                          “Check / retry verification”. Routing for this domain will not activate
-                          until verification succeeds.
-                        </p>
-                        <CopyField label="TXT record name" value={recordName(domain)} />
-                        {recordValue(domain) ? (
-                          <CopyField label="TXT record value" value={recordValue(domain)} />
-                        ) : (
-                          <span className={styles.muted}>
-                            The exact record value will appear here once the domain is created.
-                          </span>
-                        )}
-                      </div>
+                      <DetailList
+                        items={[
+                          {
+                            label: "TXT record name",
+                            value: <Copyable value={recordName(domain)} label="TXT record name" />,
+                          },
+                          {
+                            label: "TXT record value",
+                            value: recordValue(domain) ? (
+                              <Copyable value={recordValue(domain)} label="TXT record value" />
+                            ) : (
+                              "Shown once the domain is created"
+                            ),
+                          },
+                        ]}
+                      />
                     ) : null}
                   </div>
                 ))
               )}
-            </div>
-          </div>
-        ) : null}
-      </PortalSection>
-
-      <PortalSection
-        id="enterprise-scim"
-        title="Directory Provisioning (SCIM)"
-        description="Let your identity provider create and manage members in this organization automatically."
-      >
-        <form className={styles.inlineForm} onSubmit={createScim}>
-          <input
-            type="text"
-            value={scimName}
-            onChange={(event) => setScimName(event.target.value)}
-            placeholder="Acme directory"
-          />
-          <Button type="submit" variant="primary" disabled={submitting || !scimName.trim()}>
-            New SCIM connection
-          </Button>
-        </form>
-
-        <p className={styles.muted}>
-          Deactivating a member through SCIM suspends or removes their membership in this
-          organization only. It does not delete their root DarkAuth account, which may belong to
-          other organizations.
-        </p>
-
-        <div className={styles.list}>
-          {scimConnections.length === 0 ? (
-            <EmptyState
-              title="No SCIM connections"
-              text="Create a SCIM connection to enable directory provisioning for this organization."
-            />
+            </Section>
+          ) : null}
+        </>
+      ) : (
+        <Section
+          title="Single Sign-On (SSO)"
+          description="Connect your identity provider over OIDC so members can sign in with it."
+          actions={<Button onClick={startCreateFederation}>New connection</Button>}
+        >
+          {federationConnections.length === 0 ? (
+            <EmptyState title="No SSO connections">
+              Create an OIDC connection to turn on enterprise sign-in.
+            </EmptyState>
           ) : (
-            scimConnections.map((connection) => {
-              const tokens = scimTokensByConnection[connection.id];
-              return (
-                <div key={connection.id} className={styles.card}>
-                  <div className={styles.cardHeader}>
-                    <div className={styles.cardTitle}>
-                      <strong>{connection.name}</strong>
-                    </div>
-                    <div className={styles.cardActions}>
-                      <StatusPill tone={connection.enabled === false ? "neutral" : "ready"}>
-                        {connection.enabled === false ? "Disabled" : "Enabled"}
-                      </StatusPill>
-                      <Button
-                        type="button"
-                        variant="danger"
-                        disabled={submitting}
-                        onClick={() => deleteScim(connection)}
-                      >
-                        Delete
-                      </Button>
-                    </div>
+            <ItemList
+              items={federationConnections.map((connection) => ({
+                key: connection.id,
+                title: connection.name,
+                description: connection.issuer || connection.discoveryUrl,
+                action: (
+                  <div className={styles.actions}>
+                    <Badge tone={connection.enabled ? "success" : "neutral"}>
+                      {connection.enabled ? "Enabled" : "Disabled"}
+                    </Badge>
+                    <RowMenu
+                      label={`Actions for ${connection.name}`}
+                      items={[
+                        {
+                          key: "edit",
+                          label: "Edit",
+                          onSelect: () => void selectFederation(connection),
+                        },
+                        {
+                          key: "delete",
+                          label: "Delete",
+                          danger: true,
+                          separated: true,
+                          disabled: submitting,
+                          onSelect: () => void deleteFederation(connection),
+                        },
+                      ]}
+                    />
                   </div>
-
-                  <CopyField
-                    label="SCIM base URL (set this in your IdP)"
-                    value={scimBaseUrl(connection)}
-                  />
-
-                  <div className={styles.tokenSection}>
-                    <div className={styles.cardActions}>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => loadScimTokens(connection)}
-                      >
-                        {tokens ? "Refresh tokens" : "View tokens"}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="primary"
-                        disabled={submitting}
-                        onClick={() => createScimToken(connection)}
-                      >
-                        Create bearer token
-                      </Button>
-                    </div>
-
-                    {revealedToken?.connectionId === connection.id ? (
-                      <div className={styles.tokenReveal}>
-                        <p className={styles.warning}>
-                          Copy this bearer token now. It is shown only once and cannot be retrieved
-                          again.
-                        </p>
-                        <CopyField label="Bearer token" value={revealedToken.value} />
-                      </div>
-                    ) : null}
-
-                    {tokens ? (
-                      tokens.length === 0 ? (
-                        <span className={styles.muted}>No tokens for this connection.</span>
-                      ) : (
-                        <div className={styles.list}>
-                          {tokens.map((token) => (
-                            <div key={token.id} className={styles.tokenRow}>
-                              <div className={styles.cardTitle}>
-                                <code className={styles.copyValue}>
-                                  {token.prefix ? `${token.prefix}…` : token.id}
-                                </code>
-                                <small className={styles.muted}>
-                                  {token.status || "active"}
-                                  {token.lastUsedAt
-                                    ? ` · last used ${new Date(token.lastUsedAt).toLocaleString()}`
-                                    : ""}
-                                </small>
-                              </div>
-                              <Button
-                                type="button"
-                                variant="danger"
-                                disabled={submitting}
-                                onClick={() => revokeScimToken(connection, token)}
-                              >
-                                Revoke
-                              </Button>
-                            </div>
-                          ))}
-                        </div>
-                      )
-                    ) : null}
-                  </div>
-                </div>
-              );
-            })
+                ),
+              }))}
+            />
           )}
-        </div>
-      </PortalSection>
+        </Section>
+      )}
+
+      <Section
+        title="Directory Provisioning (SCIM)"
+        description="Let your identity provider add and remove members. Removing someone here suspends their membership, not their DarkAuth account."
+      >
+        <Form onSubmit={createScim} className={styles.inlineForm}>
+          <Field label="Connection name">
+            <Input
+              value={scimName}
+              onChange={(event) => setScimName(event.target.value)}
+              placeholder="Acme directory"
+            />
+          </Field>
+          <Button type="submit" variant="secondary" disabled={submitting || !scimName.trim()}>
+            Add SCIM connection
+          </Button>
+        </Form>
+        {scimConnections.length === 0 ? (
+          <EmptyState title="No SCIM connections" />
+        ) : (
+          scimConnections.map((connection) => {
+            const tokens = scimTokensByConnection[connection.id];
+            return (
+              <div key={connection.id} className={styles.group}>
+                <ItemList
+                  items={[
+                    {
+                      key: connection.id,
+                      title: connection.name,
+                      action: (
+                        <div className={styles.actions}>
+                          <Badge tone={connection.enabled === false ? "neutral" : "success"}>
+                            {connection.enabled === false ? "Disabled" : "Enabled"}
+                          </Badge>
+                          <RowMenu
+                            label={`Actions for ${connection.name}`}
+                            items={[
+                              {
+                                key: "tokens",
+                                label: tokens ? "Refresh tokens" : "View tokens",
+                                onSelect: () => void loadScimTokens(connection),
+                              },
+                              {
+                                key: "create",
+                                label: "Create bearer token",
+                                disabled: submitting,
+                                onSelect: () => void createScimToken(connection),
+                              },
+                              {
+                                key: "delete",
+                                label: "Delete",
+                                danger: true,
+                                separated: true,
+                                disabled: submitting,
+                                onSelect: () => void deleteScim(connection),
+                              },
+                            ]}
+                          />
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+                <DetailList
+                  items={[
+                    {
+                      label: "SCIM base URL",
+                      value: <Copyable value={scimBaseUrl(connection)} label="SCIM base URL" />,
+                    },
+                  ]}
+                />
+                {revealedToken?.connectionId === connection.id ? (
+                  <Alert tone="warning" title="Copy this bearer token now. It is shown only once.">
+                    <Copyable value={revealedToken.value} label="bearer token" />
+                  </Alert>
+                ) : null}
+                {tokens ? (
+                  tokens.length === 0 ? (
+                    <EmptyState title="No tokens for this connection" />
+                  ) : (
+                    <ItemList
+                      label={`Tokens for ${connection.name}`}
+                      items={tokens.map((token) => ({
+                        key: token.id,
+                        title: token.prefix ? `${token.prefix}…` : token.id,
+                        description: `${token.status || "active"}${
+                          token.lastUsedAt
+                            ? `, last used ${new Date(token.lastUsedAt).toLocaleString()}`
+                            : ""
+                        }`,
+                        action: (
+                          <Button
+                            variant="danger"
+                            size="compact"
+                            disabled={submitting}
+                            onClick={() => revokeScimToken(connection, token)}
+                          >
+                            Revoke
+                          </Button>
+                        ),
+                      }))}
+                    />
+                  )
+                ) : null}
+              </div>
+            );
+          })
+        )}
+      </Section>
     </div>
   );
 }

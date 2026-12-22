@@ -3,6 +3,7 @@ import { Menu as MenuIcon, Monitor, Moon, Sun, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { cx } from "../cx";
 import { setThemePreference, useTheme, useThemePreference } from "../theme";
+import { usePageTitle } from "../title";
 import { IconButton } from "./Button";
 import { SegmentedControl } from "./Choice";
 import { LoadingState } from "./Feedback";
@@ -63,6 +64,7 @@ export function AuthShell({
   wide?: boolean;
   children?: ReactNode;
 }) {
+  usePageTitle(title);
   return (
     <main className={cx("da-app", styles.auth)}>
       <div className={cx("da-container", styles.authCard, wide && styles.authWide)}>

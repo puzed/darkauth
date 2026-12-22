@@ -50,6 +50,10 @@
   color: var(--da-color-text-muted);
 }
 
+.sectionHeader .heading {
+  flex: 1 1 8rem;
+}
+
 .sectionHeader .heading p {
   font-size: var(--da-font-sm);
 }
@@ -85,6 +89,8 @@
 }
 
 .flush {
+  --da-table-inset: var(--da-space-6);
+
   gap: 0;
   padding: var(--da-space-3) 0 0;
 }
@@ -128,6 +134,8 @@
   }
 
   .flush {
+    --da-table-inset: var(--da-space-4);
+
     padding: var(--da-space-3) 0 0;
   }
 }

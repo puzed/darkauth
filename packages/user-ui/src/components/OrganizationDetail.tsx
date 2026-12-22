@@ -1,15 +1,40 @@
+import {
+  ActionBar,
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  DataTable,
+  DetailList,
+  Dialog,
+  EmptyState,
+  Field,
+  Form,
+  Input,
+  ItemList,
+  LoadingState,
+  Page,
+  PageHeader,
+  RowMenu,
+  Section,
+  Select,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  toast,
+  useConfirm,
+} from "@DarkAuth/ui";
+import { ArrowLeft, UserPlus } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import apiService, {
-  type ConnectedIdentityResponse,
   type OrganizationMember,
   type OrganizationRole,
   type UserOrganization,
 } from "../services/api";
-import Button from "./Button";
 import EnterpriseConnections from "./EnterpriseConnections";
 import styles from "./OrganizationDetail.module.css";
-import { cx, EmptyState, PortalHeader, PortalPage, PortalSection, StatusPill } from "./Portal";
 import UserLayout from "./UserLayout";
 
 interface OrganizationDetailProps {
@@ -26,11 +51,7 @@ interface OrganizationDetailProps {
   }) => void;
 }
 
-type Tab = "members" | "roles" | "enterprise" | "security";
-
-function identityName(identity: ConnectedIdentityResponse) {
-  return identity.connectionName || identity.connection_name || identity.issuer || "Enterprise SSO";
-}
+type Tab = "members" | "roles" | "enterprise" | "settings";
 
 export default function OrganizationDetail({
   sessionData,
@@ -39,18 +60,19 @@ export default function OrganizationDetail({
 }: OrganizationDetailProps) {
   const { organizationId = "" } = useParams<{ organizationId: string }>();
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [tab, setTab] = useState<Tab>("members");
   const [organization, setOrganization] = useState<UserOrganization | null>(null);
   const [members, setMembers] = useState<OrganizationMember[]>([]);
   const [assignableRoles, setAssignableRoles] = useState<OrganizationRole[]>([]);
-  const [connectedIdentities, setConnectedIdentities] = useState<ConnectedIdentityResponse[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRoleIds, setInviteRoleIds] = useState<string[]>([]);
-  const [roleSelectionByMember, setRoleSelectionByMember] = useState<Record<string, string>>({});
+  const [inviting, setInviting] = useState(false);
+  const [editingMember, setEditingMember] = useState<OrganizationMember | null>(null);
+  const [roleDraft, setRoleDraft] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!organizationId) {
@@ -61,16 +83,14 @@ export default function OrganizationDetail({
     try {
       setLoading(true);
       setError(null);
-      const [orgResponse, memberResponse, roles, identities] = await Promise.all([
+      const [orgResponse, memberResponse, roles] = await Promise.all([
         apiService.getOrganization(organizationId),
         apiService.getOrganizationMembers(organizationId).catch(() => ({ members: [] })),
         apiService.getAssignableOrganizationRoles(organizationId).catch(() => []),
-        apiService.getConnectedIdentities().catch(() => []),
       ]);
       setOrganization(orgResponse.organization);
       setMembers(memberResponse.members || []);
       setAssignableRoles(roles);
-      setConnectedIdentities(identities);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Unable to load organization.");
     } finally {
@@ -82,25 +102,13 @@ export default function OrganizationDetail({
     loadData();
   }, [loadData]);
 
-  const current = organization?.organizationId === sessionData.organizationId;
-  const roleOptionsById = useMemo(
-    () => new Map(assignableRoles.map((role) => [role.id, role])),
-    [assignableRoles]
-  );
-
+  const isActive = organization?.organizationId === sessionData.organizationId;
+  const ownMembership = members.find((member) => member.userSub === sessionData.sub);
+  const canManage = !!ownMembership?.roles.some((role) => role.grantsOrgManage);
   const adminMemberCount = useMemo(
     () => members.filter((member) => member.roles.some((role) => role.grantsOrgManage)).length,
     [members]
   );
-
-  const memberInitials = (member: OrganizationMember) => {
-    const source = (member.name || member.email || member.userSub || "").trim();
-    if (!source) return "?";
-    const parts = source.split(/\s+/).filter(Boolean);
-    const letters =
-      parts.length >= 2 ? `${parts[0][0]}${parts[parts.length - 1][0]}` : source.slice(0, 2);
-    return letters.toUpperCase();
-  };
 
   const isLastAdminRole = (member: OrganizationMember, role: OrganizationRole) => {
     if (!role.grantsOrgManage) return false;
@@ -134,14 +142,14 @@ export default function OrganizationDetail({
     try {
       setSubmitting(true);
       setError(null);
-      setMessage(null);
       await apiService.createOrganizationInvite(organization.organizationId, {
         email: inviteEmail.trim(),
         roleIds: inviteRoleIds,
       });
       setInviteEmail("");
       setInviteRoleIds([]);
-      setMessage("Invite created.");
+      setInviting(false);
+      toast({ title: "Invite created" });
     } catch (inviteError) {
       setError(inviteError instanceof Error ? inviteError.message : "Unable to create invite.");
     } finally {
@@ -149,40 +157,38 @@ export default function OrganizationDetail({
     }
   };
 
-  const assignRole = async (member: OrganizationMember) => {
-    if (!organization) return;
-    const roleId = roleSelectionByMember[member.membershipId];
-    if (!roleId) return;
+  const saveRoles = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!organization || !editingMember) return;
+    const assignedIds = editingMember.roles.map((role) => role.id);
+    const added = roleDraft.filter((id) => !assignedIds.includes(id));
+    const removed = assignableRoles
+      .map((role) => role.id)
+      .filter((id) => assignedIds.includes(id) && !roleDraft.includes(id));
     try {
       setSubmitting(true);
       setError(null);
-      await apiService.assignOrganizationMemberRoles(
-        organization.organizationId,
-        member.membershipId,
-        [roleId]
-      );
-      setRoleSelectionByMember((current) => ({ ...current, [member.membershipId]: "" }));
+      if (added.length > 0) {
+        await apiService.assignOrganizationMemberRoles(
+          organization.organizationId,
+          editingMember.membershipId,
+          added
+        );
+      }
+      for (const roleId of removed) {
+        await apiService.removeOrganizationMemberRole(
+          organization.organizationId,
+          editingMember.membershipId,
+          roleId
+        );
+      }
+      setEditingMember(null);
+      toast({ title: "Roles updated" });
       await loadData();
-    } catch (assignError) {
-      setError(assignError instanceof Error ? assignError.message : "Unable to assign role.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const removeRole = async (member: OrganizationMember, role: OrganizationRole) => {
-    if (!organization) return;
-    try {
-      setSubmitting(true);
-      setError(null);
-      await apiService.removeOrganizationMemberRole(
-        organization.organizationId,
-        member.membershipId,
-        role.id
-      );
+    } catch (saveError) {
+      setEditingMember(null);
       await loadData();
-    } catch (removeError) {
-      setError(removeError instanceof Error ? removeError.message : "Unable to remove role.");
+      setError(saveError instanceof Error ? saveError.message : "Unable to update roles.");
     } finally {
       setSubmitting(false);
     }
@@ -190,8 +196,13 @@ export default function OrganizationDetail({
 
   const removeMember = async (member: OrganizationMember) => {
     if (!organization) return;
-    const label = member.email || member.userSub;
-    if (!window.confirm(`Remove ${label} from ${organization.name}?`)) return;
+    const confirmed = await confirm({
+      title: `Remove ${memberName(member)}?`,
+      description: `They lose access to ${organization.name} and its apps.`,
+      confirmLabel: "Remove member",
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       setSubmitting(true);
       setError(null);
@@ -206,7 +217,13 @@ export default function OrganizationDetail({
 
   const leaveOrganization = async () => {
     if (!organization) return;
-    if (!window.confirm(`Leave ${organization.name}?`)) return;
+    const confirmed = await confirm({
+      title: `Leave ${organization.name}?`,
+      description: "You lose access to its apps until someone invites you again.",
+      confirmLabel: "Leave organization",
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       setSubmitting(true);
       setError(null);
@@ -221,7 +238,13 @@ export default function OrganizationDetail({
 
   const deleteOrganization = async () => {
     if (!organization) return;
-    if (!window.confirm(`Delete ${organization.name}? This action cannot be undone.`)) return;
+    const confirmed = await confirm({
+      title: `Delete ${organization.name}?`,
+      description: "Every member loses access. This cannot be undone.",
+      confirmLabel: "Delete organization",
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       setSubmitting(true);
       setError(null);
@@ -236,290 +259,334 @@ export default function OrganizationDetail({
     }
   };
 
+  const memberName = (member: OrganizationMember) =>
+    member.name ||
+    member.email ||
+    (member.userSub === sessionData.sub && (sessionData.name || sessionData.email)) ||
+    member.userSub;
+
+  const renderMembers = () => {
+    if (!canManage) {
+      return (
+        <Section title="Members">
+          <p className={styles.text}>
+            This organization has {members.length} member{members.length === 1 ? "" : "s"}. Only
+            people who manage it can see who they are.
+          </p>
+          {ownMembership ? (
+            <DetailList
+              items={[
+                {
+                  label: "Your roles",
+                  value: ownMembership.roles.map((role) => role.name).join(", ") || "No roles",
+                },
+              ]}
+            />
+          ) : null}
+        </Section>
+      );
+    }
+    return (
+      <Section
+        title="Members"
+        description={`${members.length} member${members.length === 1 ? "" : "s"}`}
+        actions={
+          <Button icon={<UserPlus aria-hidden="true" />} onClick={() => setInviting(true)}>
+            Invite member
+          </Button>
+        }
+        flush
+      >
+        <DataTable
+          label="Members"
+          rows={members}
+          rowKey={(member) => member.membershipId}
+          columns={[
+            {
+              key: "member",
+              header: "Member",
+              cell: (member) => (
+                <div className={styles.member}>
+                  <strong>
+                    {memberName(member)}
+                    {member.userSub === sessionData.sub ? " (you)" : ""}
+                  </strong>
+                  {member.email && member.name ? <span>{member.email}</span> : null}
+                </div>
+              ),
+            },
+            {
+              key: "roles",
+              header: "Roles",
+              cell: (member) =>
+                member.roles.length === 0 ? (
+                  "No roles"
+                ) : (
+                  <div className={styles.badges}>
+                    {member.roles.map((role) => (
+                      <Badge key={role.id} tone={role.grantsOrgManage ? "info" : "neutral"}>
+                        {role.name}
+                      </Badge>
+                    ))}
+                  </div>
+                ),
+            },
+            {
+              key: "status",
+              header: "Status",
+              cell: (member) => (
+                <Badge tone={member.status === "active" ? "success" : "neutral"}>
+                  {member.status.charAt(0).toUpperCase() + member.status.slice(1)}
+                </Badge>
+              ),
+            },
+          ]}
+          actions={(member) => (
+            <RowMenu
+              label={`Actions for ${memberName(member)}`}
+              items={[
+                {
+                  key: "roles",
+                  label: "Change roles",
+                  disabled: submitting || assignableRoles.length === 0,
+                  onSelect: () => {
+                    setError(null);
+                    setRoleDraft(member.roles.map((role) => role.id));
+                    setEditingMember(member);
+                  },
+                },
+                ...(member.userSub === sessionData.sub
+                  ? []
+                  : [
+                      {
+                        key: "remove",
+                        label: isLastAdminMember(member)
+                          ? "Remove (promote another administrator first)"
+                          : "Remove from organization",
+                        danger: true,
+                        separated: true,
+                        disabled: submitting || isLastAdminMember(member),
+                        onSelect: () => void removeMember(member),
+                      },
+                    ]),
+              ]}
+            />
+          )}
+        />
+      </Section>
+    );
+  };
+
+  const renderSettings = (current: UserOrganization) => (
+    <>
+      <Section title="Details">
+        <DetailList
+          items={[
+            { label: "Slug", value: current.slug },
+            {
+              label: "Two-factor authentication",
+              value: current.forceOtp ? "Required for every member" : "Optional",
+            },
+          ]}
+        />
+      </Section>
+      <Section title="Leave or delete">
+        <ItemList
+          items={[
+            {
+              key: "leave",
+              title: "Leave this organization",
+              description: "You lose access to its apps until someone invites you again.",
+              action: (
+                <Button variant="secondary" disabled={submitting} onClick={leaveOrganization}>
+                  Leave
+                </Button>
+              ),
+            },
+            ...(canManage
+              ? [
+                  {
+                    key: "delete",
+                    title: "Delete this organization",
+                    description: "Every member loses access. This cannot be undone.",
+                    action: (
+                      <Button variant="danger" disabled={submitting} onClick={deleteOrganization}>
+                        Delete
+                      </Button>
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </Section>
+    </>
+  );
+
   return (
     <UserLayout userName={sessionData.name} userEmail={sessionData.email} onLogout={onLogout}>
-      <PortalPage>
-        <PortalHeader
-          eyebrow="Organization"
+      <Page>
+        <PageHeader
+          back={
+            <Button variant="link" asChild>
+              <Link to="/profile">
+                <ArrowLeft size={16} aria-hidden="true" /> Profile
+              </Link>
+            </Button>
+          }
           title={organization?.name || "Organization"}
-          description={organization?.slug}
           actions={
-            <>
-              <Button type="button" variant="secondary" onClick={() => navigate("/profile")}>
-                Back
-              </Button>
-              {organization && !current ? (
-                <Button type="button" variant="primary" onClick={switchToOrganization}>
+            organization ? (
+              isActive ? (
+                <Badge tone="success">Active organization</Badge>
+              ) : (
+                <Button onClick={switchToOrganization} loading={submitting}>
                   Use organization
                 </Button>
-              ) : null}
-            </>
+              )
+            ) : null
           }
         />
 
-        {error ? <p className={styles.error}>{error}</p> : null}
-        {message ? <p className={styles.success}>{message}</p> : null}
+        {error && !inviting && !editingMember ? <Alert tone="danger">{error}</Alert> : null}
 
-        <div className={styles.tabs}>
-          {(["members", "roles", "enterprise", "security"] as Tab[]).map((item) => (
-            <button
-              key={item}
-              type="button"
-              className={cx(styles.tab, tab === item && styles.tabActive)}
-              onClick={() => setTab(item)}
-            >
-              {item === "enterprise"
-                ? "Enterprise Connections"
-                : item.slice(0, 1).toUpperCase() + item.slice(1)}
-            </button>
-          ))}
-        </div>
-
-        {loading ? (
-          <EmptyState title="Loading organization" text="Fetching organization details." />
+        {loading && !organization ? (
+          <LoadingState label="Loading organization" />
         ) : !organization ? (
-          <EmptyState
-            title="Organization unavailable"
-            text="This organization could not be opened."
-          />
-        ) : tab === "members" ? (
-          <PortalSection
-            id="organization-members"
-            title="Members"
-            description={`${members.length} member${members.length === 1 ? "" : "s"}`}
-          >
-            <form className={styles.invite} onSubmit={createInvite}>
-              <div className={styles.inviteFields}>
-                <label className={styles.field}>
-                  <span>Email</span>
-                  <input
-                    type="email"
-                    value={inviteEmail}
-                    onChange={(event) => setInviteEmail(event.target.value)}
-                    placeholder="teammate@example.com"
-                  />
-                </label>
-                {assignableRoles.length > 0 ? (
-                  <label className={styles.field}>
-                    <span>Invite role</span>
-                    <select
-                      value={inviteRoleIds[0] || ""}
-                      onChange={(event) =>
-                        setInviteRoleIds(event.target.value ? [event.target.value] : [])
-                      }
-                    >
-                      <option value="">No role</option>
-                      {assignableRoles.map((role) => (
-                        <option key={role.id} value={role.id}>
-                          {role.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : null}
-              </div>
-              <Button type="submit" variant="primary" disabled={submitting || !inviteEmail.trim()}>
-                Invite
-              </Button>
-            </form>
-
-            <div className={styles.grid}>
-              {members.length === 0 ? (
-                <EmptyState
-                  title="No members"
-                  text="No members are visible for this organization."
-                />
-              ) : (
-                members.map((member) => {
-                  const isSelf = member.userSub === sessionData.sub;
-                  const lastAdmin = isLastAdminMember(member);
-                  const availableRoles = assignableRoles.filter(
-                    (role) => !member.roles.some((assigned) => assigned.id === role.id)
-                  );
-                  return (
-                    <div key={member.membershipId} className={styles.member}>
-                      <div className={styles.memberHeader}>
-                        <div className={styles.memberIdentity}>
-                          <span className={styles.avatar} aria-hidden="true">
-                            {memberInitials(member)}
-                          </span>
-                          <div className={styles.memberTitle}>
-                            <strong>{member.name || member.email || member.userSub}</strong>
-                            {member.email && member.name ? <small>{member.email}</small> : null}
-                          </div>
-                        </div>
-                        <div className={styles.memberMeta}>
-                          <StatusPill tone={member.status === "active" ? "ready" : "neutral"}>
-                            {member.status}
-                          </StatusPill>
-                          {isSelf ? <span className={styles.youTag}>You</span> : null}
-                          {!isSelf ? (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              disabled={submitting || lastAdmin}
-                              title={
-                                lastAdmin
-                                  ? "Promote another administrator before removing this member."
-                                  : undefined
-                              }
-                              onClick={() => removeMember(member)}
-                            >
-                              Remove
-                            </Button>
-                          ) : null}
-                        </div>
-                      </div>
-                      <div className={styles.roleList}>
-                        {member.roles.length === 0 ? (
-                          <span className={styles.muted}>No roles</span>
-                        ) : (
-                          member.roles.map((role) => {
-                            const lockedAdmin = isLastAdminRole(member, role);
-                            const canRemove =
-                              !submitting && roleOptionsById.has(role.id) && !lockedAdmin;
-                            return (
-                              <span
-                                key={role.id}
-                                className={cx(
-                                  styles.role,
-                                  role.grantsOrgManage && styles.roleAdmin
-                                )}
-                              >
-                                {role.name}
-                                {roleOptionsById.has(role.id) ? (
-                                  <button
-                                    type="button"
-                                    aria-label={`Remove ${role.name} role`}
-                                    title={
-                                      lockedAdmin
-                                        ? "The organization must keep at least one administrator."
-                                        : `Remove ${role.name}`
-                                    }
-                                    disabled={!canRemove}
-                                    onClick={() => removeRole(member, role)}
-                                  >
-                                    ×
-                                  </button>
-                                ) : null}
-                              </span>
-                            );
-                          })
-                        )}
-                      </div>
-                      {availableRoles.length > 0 ? (
-                        <div className={styles.roleAdd}>
-                          <select
-                            aria-label="Add role"
-                            value={roleSelectionByMember[member.membershipId] || ""}
-                            onChange={(event) =>
-                              setRoleSelectionByMember((current) => ({
-                                ...current,
-                                [member.membershipId]: event.target.value,
-                              }))
-                            }
-                          >
-                            <option value="">Add a role…</option>
-                            {availableRoles.map((role) => (
-                              <option key={role.id} value={role.id}>
-                                {role.name}
-                              </option>
-                            ))}
-                          </select>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            disabled={submitting || !roleSelectionByMember[member.membershipId]}
-                            onClick={() => assignRole(member)}
-                          >
-                            Add
-                          </Button>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </PortalSection>
-        ) : tab === "roles" ? (
-          <PortalSection
-            id="organization-roles"
-            title="Roles"
-            description={`${assignableRoles.length} assignable role${
-              assignableRoles.length === 1 ? "" : "s"
-            }`}
-          >
-            <div className={styles.roleList}>
-              {assignableRoles.length === 0 ? (
-                <span className={styles.muted}>No assignable roles are visible.</span>
-              ) : (
-                assignableRoles.map((role) => (
-                  <span key={role.id} className={styles.role}>
-                    {role.name}
-                  </span>
-                ))
-              )}
-            </div>
-          </PortalSection>
-        ) : tab === "enterprise" ? (
-          <PortalSection
-            id="organization-enterprise"
-            title="Enterprise Connections"
-            description="SSO and directory provisioning for this organization"
-          >
-            {connectedIdentities.length > 0 ? (
-              <div className={styles.connectionGrid}>
-                <div className={styles.connection}>
-                  <strong>Your connected identities</strong>
-                  {connectedIdentities.map((identity) => (
-                    <span key={identity.id} className={styles.muted}>
-                      {identityName(identity)}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            <EnterpriseConnections organizationId={organization.organizationId} />
-          </PortalSection>
+          <EmptyState title="Organization unavailable">
+            This organization could not be opened.
+          </EmptyState>
         ) : (
-          <PortalSection
-            id="organization-security"
-            title="Security"
-            description={organization.forceOtp ? "OTP is required." : "Default security policy."}
-          >
-            <div className={styles.connectionGrid}>
-              <div className={styles.connection}>
-                <strong>Active session</strong>
-                <StatusPill tone={current ? "ready" : "neutral"}>
-                  {current ? "Current" : "Available"}
-                </StatusPill>
-              </div>
-              <div className={styles.connection}>
-                <strong>Organization actions</strong>
-                <div className={styles.inlineForm}>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={submitting}
-                    onClick={leaveOrganization}
-                  >
-                    Leave
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="danger"
-                    disabled={submitting}
-                    onClick={deleteOrganization}
-                  >
-                    Delete
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </PortalSection>
+          <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
+            <TabsList aria-label="Organization sections">
+              <TabsTrigger value="members">Members</TabsTrigger>
+              {canManage ? <TabsTrigger value="roles">Roles</TabsTrigger> : null}
+              {canManage ? (
+                <TabsTrigger value="enterprise">Enterprise Connections</TabsTrigger>
+              ) : null}
+              <TabsTrigger value="settings">Settings</TabsTrigger>
+            </TabsList>
+            <TabsContent value="members">{renderMembers()}</TabsContent>
+            {canManage ? (
+              <TabsContent value="roles">
+                <Section title="Roles" description="Roles you can give to members.">
+                  {assignableRoles.length === 0 ? (
+                    <EmptyState title="No roles to assign">
+                      A server administrator decides which roles appear here.
+                    </EmptyState>
+                  ) : (
+                    <ItemList
+                      items={assignableRoles.map((role) => ({
+                        key: role.id,
+                        title: role.name,
+                        description: role.description,
+                      }))}
+                    />
+                  )}
+                </Section>
+              </TabsContent>
+            ) : null}
+            {canManage ? (
+              <TabsContent value="enterprise">
+                <EnterpriseConnections organizationId={organization.organizationId} />
+              </TabsContent>
+            ) : null}
+            <TabsContent value="settings" className={styles.stack}>
+              {renderSettings(organization)}
+            </TabsContent>
+          </Tabs>
         )}
-      </PortalPage>
+      </Page>
+
+      <Dialog
+        open={inviting}
+        onOpenChange={(open) => {
+          setInviting(open);
+          setError(null);
+        }}
+        title="Invite member"
+      >
+        <Form onSubmit={createInvite}>
+          <Field label="Email" error={error} required>
+            <Input
+              type="email"
+              value={inviteEmail}
+              onChange={(event) => setInviteEmail(event.target.value)}
+              placeholder="teammate@example.com"
+              disabled={submitting}
+            />
+          </Field>
+          {assignableRoles.length > 0 ? (
+            <Field label="Role">
+              <Select
+                value={inviteRoleIds[0] || "none"}
+                onValueChange={(value) => setInviteRoleIds(value === "none" ? [] : [value])}
+                options={[
+                  { value: "none", label: "No role" },
+                  ...assignableRoles.map((role) => ({ value: role.id, label: role.name })),
+                ]}
+                disabled={submitting}
+              />
+            </Field>
+          ) : null}
+          <ActionBar>
+            <Button variant="secondary" onClick={() => setInviting(false)} disabled={submitting}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={submitting} disabled={!inviteEmail.trim()}>
+              Invite
+            </Button>
+          </ActionBar>
+        </Form>
+      </Dialog>
+
+      <Dialog
+        open={!!editingMember}
+        onOpenChange={(open) => {
+          if (!open) setEditingMember(null);
+        }}
+        title={editingMember ? `Roles for ${memberName(editingMember)}` : "Roles"}
+      >
+        {editingMember ? (
+          <Form onSubmit={saveRoles}>
+            {error ? <Alert tone="danger">{error}</Alert> : null}
+            {assignableRoles.map((role) => {
+              const assigned = editingMember.roles.find((item) => item.id === role.id);
+              const locked = !!assigned && isLastAdminRole(editingMember, assigned);
+              return (
+                <Checkbox
+                  key={role.id}
+                  label={role.name}
+                  hint={
+                    locked
+                      ? "The organization must keep at least one administrator."
+                      : role.description || undefined
+                  }
+                  checked={roleDraft.includes(role.id)}
+                  disabled={submitting || locked}
+                  onCheckedChange={(checked) =>
+                    setRoleDraft((current) =>
+                      checked ? [...current, role.id] : current.filter((id) => id !== role.id)
+                    )
+                  }
+                />
+              );
+            })}
+            <ActionBar>
+              <Button
+                variant="secondary"
+                onClick={() => setEditingMember(null)}
+                disabled={submitting}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" loading={submitting}>
+                Save roles
+              </Button>
+            </ActionBar>
+          </Form>
+        ) : null}
+      </Dialog>
     </UserLayout>
   );
 }
