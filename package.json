@@ -15,6 +15,7 @@
     "dev:ui": "pnpm --filter @DarkAuth/user-ui dev",
     "dev:admin": "pnpm --filter @DarkAuth/admin-ui dev",
     "dev:brochureware": "pnpm --filter @DarkAuth/brochureware dev",
+    "dev:ui-kit": "pnpm --filter @DarkAuth/ui dev",
     "dev:docs": "pnpm --filter @DarkAuth/docs dev",
     "build": "node scripts/build-workspaces.mjs",
     "build:ui": "pnpm --filter @DarkAuth/user-ui build",

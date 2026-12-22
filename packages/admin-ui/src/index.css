@@ -1,97 +1,72 @@
-/* CSS Variables */
 :root {
-  --background: 0 0% 100%;
-  --foreground: 222.2 84% 4.9%;
-
-  --card: 0 0% 100%;
-  --card-foreground: 222.2 84% 4.9%;
-
-  --popover: 0 0% 100%;
-  --popover-foreground: 222.2 84% 4.9%;
-
-  --primary: 270 100% 40%;
-  --primary-foreground: 0 0% 100%;
-
-  --secondary: 43 90% 50%;
-  --secondary-foreground: 0 0% 100%;
-
-  --muted: 45 25% 96%;
-  --muted-foreground: 220 8% 46%;
-
-  --accent: 270 100% 96%;
-  --accent-foreground: 38 45% 25%;
-
-  --success: 142 71% 45%;
-  --success-foreground: 0 0% 100%;
-
-  --warning: 48 96% 53%;
-  --warning-foreground: 38 45% 25%;
-
-  --destructive: 0 84.2% 60.2%;
-  --destructive-foreground: 210 40% 98%;
-
-  --border: 220 13% 91%;
-  --input: 220 13% 91%;
-  --ring: 38 85% 65%;
-
+  --background: 240 6.7% 97.1%;
+  --foreground: 240 5.9% 10.0%;
+  --card: 0 0.0% 100.0%;
+  --card-foreground: 240 5.9% 10.0%;
+  --popover: 0 0.0% 100.0%;
+  --popover-foreground: 240 5.9% 10.0%;
+  --primary: 270 100.0% 40.0%;
+  --primary-foreground: 0 0.0% 100.0%;
+  --secondary: 240 7.1% 94.5%;
+  --secondary-foreground: 240 5.9% 10.0%;
+  --muted: 240 7.1% 94.5%;
+  --muted-foreground: 240 5.2% 38.0%;
+  --accent: 266.7 81.8% 95.7%;
+  --accent-foreground: 240 5.9% 10.0%;
+  --success: 146.3 70.1% 24.9%;
+  --success-foreground: 0 0.0% 100.0%;
+  --warning: 32.6 100.0% 27.1%;
+  --warning-foreground: 240 6.7% 97.1%;
+  --destructive: 4.2 76.5% 40.0%;
+  --destructive-foreground: 0 0.0% 100.0%;
+  --border: 240 7.4% 89.4%;
+  --input: 240 4.3% 54.1%;
+  --ring: 270 100.0% 40.0%;
+  --sidebar-background: 0 0.0% 100.0%;
+  --sidebar-foreground: 240 5.9% 10.0%;
+  --sidebar-primary: 270 100.0% 40.0%;
+  --sidebar-primary-foreground: 0 0.0% 100.0%;
+  --sidebar-accent: 266.7 81.8% 95.7%;
+  --sidebar-accent-foreground: 240 5.9% 10.0%;
+  --sidebar-border: 240 7.4% 89.4%;
+  --sidebar-ring: 270 100.0% 40.0%;
   --radius: 0.5rem;
-
-  --sidebar-background: 0 0% 98%;
-  --sidebar-foreground: 240 5.3% 26.1%;
-  --sidebar-primary: 240 5.9% 10%;
-  --sidebar-primary-foreground: 0 0% 98%;
-  --sidebar-accent: 240 4.8% 95.9%;
-  --sidebar-accent-foreground: 240 5.9% 10%;
-  --sidebar-border: 220 13% 91%;
-  --sidebar-ring: 217.2 91.2% 59.8%;
 }
 
-.dark {
-  --background: 270deg 13.26% 14.8%;
-  --foreground: 210 40% 98%;
-
-  --card: 0 0% 8%;
-  --card-foreground: 210 40% 98%;
-
-  --popover: 222.2 84% 4.9%;
-  --popover-foreground: 210 40% 98%;
-
-  --primary: 270deg 100% 40%;
-  --primary-foreground: 0 0% 100%;
-
-  --secondary: 43 70% 45%;
-  --secondary-foreground: 210 40% 98%;
-
-  --muted: 217.2 32.6% 17.5%;
-  --muted-foreground: 215 20.2% 65.1%;
-
-  --accent: 217.2 32.6% 17.5%;
-  --accent-foreground: 210 40% 98%;
-
-  --success: 142 71% 45%;
-  --success-foreground: 0 0% 100%;
-
-  --warning: 48 96% 53%;
-  --warning-foreground: 48 96% 89%;
-
-  --destructive: 0 75% 50%;
-  --destructive-foreground: 210 40% 98%;
-
-  --border: 217.2 32.6% 17.5%;
-  --input: 217.2 32.6% 17.5%;
-  --ring: 38 85% 65%;
-
-  --sidebar-background: 240 5.9% 10%;
-  --sidebar-foreground: 240 4.8% 95.9%;
-  --sidebar-primary: 224.3 76.3% 48%;
-  --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 240 3.7% 15.9%;
-  --sidebar-accent-foreground: 240 4.8% 95.9%;
-  --sidebar-border: 240 3.7% 15.9%;
-  --sidebar-ring: 217.2 91.2% 59.8%;
+[data-da-theme="dark"] {
+  --background: 240 5.6% 7.1%;
+  --foreground: 240 8.3% 95.3%;
+  --card: 240 5.7% 10.4%;
+  --card-foreground: 240 8.3% 95.3%;
+  --popover: 240 5.7% 10.4%;
+  --popover-foreground: 240 8.3% 95.3%;
+  --primary: 259.6 100.0% 79.0%;
+  --primary-foreground: 266.4 80.6% 12.2%;
+  --secondary: 240 5.3% 14.9%;
+  --secondary-foreground: 240 8.3% 95.3%;
+  --muted: 240 5.3% 14.9%;
+  --muted-foreground: 240 6.8% 68.4%;
+  --accent: 260.6 33.3% 18.8%;
+  --accent-foreground: 240 8.3% 95.3%;
+  --success: 145.8 53.2% 63.1%;
+  --success-foreground: 240 5.6% 7.1%;
+  --warning: 37.6 83.3% 64.7%;
+  --warning-foreground: 240 5.6% 7.1%;
+  --destructive: 4.9 100.0% 76.1%;
+  --destructive-foreground: 220.9 39.3% 11.0%;
+  --border: 240 5.9% 20.0%;
+  --input: 240 4.7% 50.2%;
+  --ring: 259.6 100.0% 79.0%;
+  --sidebar-background: 240 5.7% 10.4%;
+  --sidebar-foreground: 240 8.3% 95.3%;
+  --sidebar-primary: 259.6 100.0% 79.0%;
+  --sidebar-primary-foreground: 266.4 80.6% 12.2%;
+  --sidebar-accent: 260.6 33.3% 18.8%;
+  --sidebar-accent-foreground: 240 8.3% 95.3%;
+  --sidebar-border: 240 5.9% 20.0%;
+  --sidebar-ring: 259.6 100.0% 79.0%;
 }
 
-/* CSS Reset */
 *,
 *::before,
 *::after {
@@ -105,21 +80,10 @@ body {
   height: 100%;
 }
 
-body {
-  background-color: hsl(var(--background));
-  color: hsl(var(--foreground));
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
 #root {
   height: 100%;
 }
 
-/* Reset form elements */
 input,
 textarea,
 select,
@@ -139,19 +103,16 @@ button {
   cursor: pointer;
 }
 
-/* Reset lists */
 ul,
 ol {
   list-style: none;
 }
 
-/* Reset links */
 a {
   color: inherit;
   text-decoration: none;
 }
 
-/* Reset headings and paragraphs */
 h1,
 h2,
 h3,
@@ -164,12 +125,10 @@ p {
   font-weight: inherit;
 }
 
-/* Default border color */
 * {
   border-color: hsl(var(--border));
 }
 
-/* Animations */
 @keyframes spin {
   to {
     transform: rotate(360deg);

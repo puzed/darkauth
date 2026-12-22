@@ -57,14 +57,11 @@ test("browser storage writes are limited to the theme, the re-authentication mar
   }
   assert.deepEqual(writers.sort(), [
     join(root, "App.tsx"),
-    join(root, "components", "ThemeToggle.tsx"),
     join(root, "services", "sessionUnlock.ts"),
   ]);
   const appSource = readFileSync(join(root, "App.tsx"), "utf8");
   const appWrites = appSource.match(/(localStorage|sessionStorage)\.setItem\([^;]+;/g) || [];
   assert.deepEqual(appWrites, ["sessionStorage.setItem(REAUTHENTICATED_REQUEST_KEY, requestId);"]);
-  const themeSource = readFileSync(join(root, "components", "ThemeToggle.tsx"), "utf8");
-  assert.match(themeSource, /localStorage\.setItem\("daTheme", theme\)/);
 });
 
 test("session ARK storage holds only the AES-GCM envelope under DarkAuth_session_ark:", () => {

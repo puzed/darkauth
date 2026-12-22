@@ -1,3 +1,5 @@
+import { getTheme } from "@DarkAuth/ui/theme";
+
 type AdminBrandingConfig = {
   identity?: { title?: string; tagline?: string };
   colors?: Record<string, string>;
@@ -24,12 +26,8 @@ function getBranding(): AdminBrandingConfig | undefined {
   return window.__APP_CONFIG__?.branding;
 }
 
-function isDarkMode(): boolean {
-  return document.documentElement.classList.contains("dark");
-}
-
 function getThemeUrl(light: string | null | undefined, dark: string | null | undefined): string {
-  return (isDarkMode() ? dark || light : light || dark) || FALLBACK_LOGO_URL;
+  return (getTheme() === "dark" ? dark || light : light || dark) || FALLBACK_LOGO_URL;
 }
 
 function updateFavicon(url: string) {

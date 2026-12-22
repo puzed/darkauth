@@ -1,6 +1,7 @@
 import {
-  defaultDarkBrandingColors,
-  defaultLightBrandingColors,
+  defaultBrandingFont,
+  defaultDarkSemanticBrandingColors,
+  defaultLightSemanticBrandingColors,
   normalizeBrandingColors,
 } from "@DarkAuth/branding";
 import { settings } from "../db/schema.ts";
@@ -60,11 +61,7 @@ export async function getBrandingConfig(context: Context): Promise<BrandingConfi
       "dark"
     ),
     wording: (wording as BrandingConfig["wording"]) || {},
-    font: (font as BrandingConfig["font"]) || {
-      family: "system-ui, -apple-system, sans-serif",
-      size: "16px",
-      weight: { normal: "400", medium: "500", bold: "700" },
-    },
+    font: (font as BrandingConfig["font"]) || defaultBrandingFont,
     customCSS: typeof customCSS === "string" ? customCSS : "",
   };
 }
@@ -104,8 +101,8 @@ export async function ensureBrandingDefaults(context: Context): Promise<void> {
     identity: { title: "DarkAuth", tagline: "Secure Zero-Knowledge Authentication" },
     logo: { data: null as string | null, mimeType: null as string | null },
     favicon: { data: null as string | null, mimeType: null as string | null },
-    colors: defaultLightBrandingColors,
-    colorsDark: defaultDarkBrandingColors,
+    colors: defaultLightSemanticBrandingColors,
+    colorsDark: defaultDarkSemanticBrandingColors,
     wording: {
       welcomeBack: "Welcome back",
       createAccount: "Create your account",
@@ -138,11 +135,7 @@ export async function ensureBrandingDefaults(context: Context): Promise<void> {
       scopeEmail: "Access your email address",
       scopeOpenid: "Authenticate you",
     },
-    font: {
-      family: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-      size: "16px",
-      weight: { normal: "400", medium: "500", bold: "700" },
-    },
+    font: defaultBrandingFont,
     customCSS: "",
   };
 

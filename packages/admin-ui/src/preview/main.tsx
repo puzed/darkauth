@@ -12,6 +12,7 @@ import type { UserOrganization } from "@DarkAuth/user-ui/src/services/api";
 import { defaultUnlockPolicy } from "@DarkAuth/user-ui/src/services/unlockPolicy";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
+import "@DarkAuth/ui/styles.css";
 import "@DarkAuth/user-ui/src/index.css";
 import "@DarkAuth/user-ui/src/App.css";
 
@@ -138,7 +139,7 @@ function getBrandColor(
   dark: boolean
 ) {
   const source = dark ? colorsDark : colors;
-  return source?.brandColor || (dark ? "#aec1e0" : "#6600cc");
+  return source?.brandColor || (dark ? "#b794ff" : "#6600cc");
 }
 
 function normalizeBrandingForPreview(branding: BrandingConfig) {

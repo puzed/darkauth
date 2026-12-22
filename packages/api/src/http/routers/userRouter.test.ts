@@ -172,11 +172,11 @@ test("user router exposes page background CSS variables for branded user pages",
   assert.match(response.body, /:root\[data-da-theme='dark'\]\{[^}]*--da-color-page:#0a0b0c/);
   assert.match(
     response.body,
-    /:root\[data-da-theme='dark'\]\{[^}]*--da-color-surface:#111827[^}]*--da-card-bg:#111827/
+    /:root\[data-da-theme='dark'\]\{[^}]*--da-color-surface:#19191c[^}]*--da-card-bg:#19191c/
   );
   assert.match(
     response.body,
-    /:root\[data-da-theme='dark'\]\{[^}]*--da-color-input-bg:#0f172a[^}]*--da-input-bg:#0f172a/
+    /:root\[data-da-theme='dark'\]\{[^}]*--da-color-input-bg:#19191c[^}]*--da-input-bg:#19191c/
   );
   assert.match(
     response.body,

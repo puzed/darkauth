@@ -274,6 +274,13 @@
       "when": 1781211600000,
       "tag": "0040_session_unlock_and_consents",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797946000000,
+      "tag": "0041_design_system_branding_defaults",
+      "breakpoints": true
     }
   ]
 }

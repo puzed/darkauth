@@ -46,10 +46,6 @@
   color: hsl(var(--primary));
 }
 
-:global(.dark) .logoRow h2 {
-  color: hsl(var(--primary-foreground));
-}
-
 .brandSubtitle {
   display: flex;
   align-items: center;
@@ -137,7 +133,7 @@
 .iconBtnActive {
   background: hsl(var(--primary));
   border-color: hsl(var(--primary));
-  color: white;
+  color: hsl(var(--primary-foreground));
 }
 
 .appearanceIcon {
@@ -180,7 +176,7 @@
 
 .navItem.active {
   background: hsl(var(--primary));
-  color: white;
+  color: hsl(var(--primary-foreground));
 }
 
 .navIcon {
@@ -270,7 +266,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: white;
+  color: hsl(var(--primary-foreground));
   font-weight: 600;
   font-size: 13px;
   border: 1px solid hsl(var(--border));

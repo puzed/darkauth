@@ -52,13 +52,13 @@
 }
 
 .success {
-  border-color: color-mix(in srgb, var(--da-color-success, var(--primary-600)) 70%, black);
-  background: var(--da-color-success, var(--da-primary, var(--primary-600)));
-  color: var(--da-color-success-text, white);
+  border-color: color-mix(in srgb, var(--da-color-authorize) 70%, black);
+  background: var(--da-color-authorize);
+  color: var(--da-color-authorize-text);
 }
 
 .success:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--da-color-success, var(--primary-600)) 88%, black);
+  background: color-mix(in srgb, var(--da-color-authorize) 88%, black);
 }
 
 .danger {
