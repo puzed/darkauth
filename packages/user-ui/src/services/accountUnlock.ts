@@ -260,29 +260,39 @@ export type BrowserUnlockMethod = "passkey" | "approval" | "password" | "recover
 
 export function availableUnlockMethods(
   policy: UnlockPolicy,
-  availability: { password: boolean; passkey: boolean; approval: boolean; newKey: boolean }
+  availability: {
+    password: boolean;
+    passkey: boolean;
+    approval: boolean;
+    recovery: boolean;
+    newKey: boolean;
+  }
 ): BrowserUnlockMethod[] {
   const methods: BrowserUnlockMethod[] = [];
   if (availability.passkey && isUnlockMethodAllowed(policy, "passkey")) methods.push("passkey");
   if (availability.approval && isUnlockMethodAllowed(policy, "trusted_device"))
     methods.push("approval");
   if (availability.password && isUnlockMethodAllowed(policy, "password")) methods.push("password");
-  if (isUnlockMethodAllowed(policy, "recovery")) methods.push("recovery");
+  if (availability.recovery && isUnlockMethodAllowed(policy, "recovery")) methods.push("recovery");
   if (availability.newKey && isUnlockMethodAllowed(policy, "new_key")) methods.push("new_key");
   return methods;
 }
 
 export async function getInteractiveUnlockAvailability(sub: string, policy: UnlockPolicy) {
-  const [credentials, devices] = await Promise.all([
+  const [credentials, devices, recoveryKeys] = await Promise.all([
     policy.allowPasskeyPrfEnvelope && browserSupportsWebAuthn()
       ? api.getWebAuthnCredentials().catch(() => [])
       : [],
     policy.allowTrustedDeviceApproval ? api.getTrustedDevices().catch(() => []) : [],
+    policy.allowRecoveryKey ? api.getRecoveryKeys().catch(() => null) : [],
   ]);
   return {
     passkeys: credentials.filter(
       (credential) => credential.sub === sub && credential.can_unlock && !credential.revoked_at
     ),
+    recovery:
+      recoveryKeys === null ||
+      recoveryKeys.some((key) => (!key.sub || key.sub === sub) && !key.revoked_at),
     approval: devices.some(
       (device) =>
         (!device.sub || device.sub === sub) &&

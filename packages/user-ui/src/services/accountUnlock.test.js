@@ -42,7 +42,7 @@ function loadService({
 
 test("available unlock choices prefer usable passkey, then approval and manual recovery", () => {
   const { availableUnlockMethods } = loadService();
-  const available = { passkey: true, approval: true, password: true, newKey: true };
+  const available = { passkey: true, approval: true, recovery: true, password: true, newKey: true };
   assert.deepEqual(Array.from(availableUnlockMethods(defaultUnlockPolicy, available)), [
     "passkey",
     "approval",
@@ -66,12 +66,30 @@ test("available unlock choices prefer usable passkey, then approval and manual r
   );
 });
 
+test("recovery is offered only with an active key for this account", async () => {
+  const keys = [{ sub: "other" }, { sub: "user", revoked_at: "yesterday" }];
+  const { getInteractiveUnlockAvailability, availableUnlockMethods } = loadService({
+    api: {
+      getWebAuthnCredentials: async () => [],
+      getTrustedDevices: async () => [],
+      getRecoveryKeys: async () => keys,
+    },
+  });
+  const choices = async () => {
+    const { recovery } = await getInteractiveUnlockAvailability("user", defaultUnlockPolicy);
+    return Array.from(availableUnlockMethods(defaultUnlockPolicy, { recovery, password: true }));
+  };
+  assert.deepEqual(await choices(), ["password"]);
+  keys.push({ sub: "user" });
+  assert.deepEqual(await choices(), ["password", "recovery"]);
+});
+
 test("failed availability requests leave manual options usable", async () => {
   const failed = async () => {
     throw new Error("network unavailable");
   };
   const { getInteractiveUnlockAvailability, availableUnlockMethods } = loadService({
-    api: { getWebAuthnCredentials: failed, getTrustedDevices: failed },
+    api: { getWebAuthnCredentials: failed, getTrustedDevices: failed, getRecoveryKeys: failed },
   });
   const available = await getInteractiveUnlockAvailability("user", defaultUnlockPolicy);
   assert.deepEqual(
@@ -79,6 +97,7 @@ test("failed availability requests leave manual options usable", async () => {
       availableUnlockMethods(defaultUnlockPolicy, {
         passkey: available.passkeys.length > 0,
         approval: available.approval,
+        recovery: available.recovery,
         password: true,
         newKey: false,
       })

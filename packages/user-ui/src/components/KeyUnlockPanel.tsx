@@ -100,7 +100,7 @@ export function KeyUnlockFlow({
     activeRef.current = lifetime;
     const load = async () => {
       if (previewApproval !== undefined) {
-        setAvailability({ passkeys: [], approval: previewApproval });
+        setAvailability({ passkeys: [], recovery: true, approval: previewApproval });
         return;
       }
       if (restoreLocal) {
@@ -119,7 +119,7 @@ export function KeyUnlockFlow({
     };
     void load().catch((failure) => {
       if (!lifetime.signal.aborted) {
-        setAvailability({ passkeys: [], approval: false });
+        setAvailability({ passkeys: [], recovery: true, approval: false });
         setError(
           failure instanceof Error ? failure.message : "Could not check encryption unlock methods."
         );
@@ -174,6 +174,7 @@ export function KeyUnlockFlow({
   const methods = availableUnlockMethods(policy, {
     passkey: availability.passkeys.length > 0,
     approval: availability.approval,
+    recovery: availability.recovery,
     password: !!email,
     newKey: !!email && !!onCreateKeys,
   });
