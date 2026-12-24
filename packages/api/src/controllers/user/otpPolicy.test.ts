@@ -31,7 +31,7 @@ import { postOtpSetupInit } from "./otpSetupInit.ts";
 import { postOtpSetupVerify } from "./otpSetupVerify.ts";
 import { postOtpVerify } from "./otpVerify.ts";
 import { getSession, postSessionOrganization } from "./session.ts";
-import { postToken } from "./token.ts";
+import { postToken, postTokenOrganization } from "./token.ts";
 
 const USER = "user-sub";
 const CODE_VERIFIER = "v".repeat(43);
@@ -130,7 +130,7 @@ async function signIn(data: SessionData = {}) {
 
 async function call(
   handler: Handler,
-  options: { url: string; sessionId?: string; body?: unknown; admin?: boolean }
+  options: { url: string; sessionId?: string; body?: unknown; admin?: boolean; bearer?: string }
 ) {
   const body = typeof options.body === "string" ? options.body : JSON.stringify(options.body ?? {});
   const request = Readable.from([body]) as IncomingMessage;
@@ -138,6 +138,7 @@ async function call(
   request.url = options.url;
   request.headers = {
     host: "localhost",
+    ...(options.bearer ? { authorization: "Bearer " + options.bearer } : {}),
     cookie: options.sessionId
       ? `${options.admin ? "__Host-DarkAuth-Admin" : "__Host-DarkAuth-User"}=${options.sessionId}`
       : "",
@@ -173,7 +174,10 @@ function accessProtected(sessionId: string) {
     context,
     {
       url: "/crypto/wrapped-drk",
-      headers: { host: "localhost", cookie: `__Host-DarkAuth-User=${sessionId}` },
+      headers: {
+        host: "localhost",
+        cookie: `__Host-DarkAuth-User=${sessionId}`,
+      },
     } as IncomingMessage,
     false
   );
@@ -216,7 +220,7 @@ async function exchangeCode(signInId: string) {
     }).toString(),
   });
   assert.equal(response.statusCode, 200);
-  return response.json.refresh_token as string;
+  return response.json;
 }
 
 test("only an active authenticator or a forcing organization requires user OTP", async () => {
@@ -342,10 +346,45 @@ test("switching organization preserves the OTP requirement and its completion", 
   }
 });
 
+for (const scenario of [
+  { name: "password", passwordVerified: true, otpVerified: false, methods: ["pwd"] },
+  { name: "password and OTP", passwordVerified: true, otpVerified: true, methods: ["pwd", "otp"] },
+  { name: "unknown primary", passwordVerified: false, otpVerified: false, methods: undefined },
+  { name: "only OTP recorded", passwordVerified: false, otpVerified: true, methods: ["otp"] },
+]) {
+  test(`ID tokens report ${scenario.name} across code, refresh and organization grants`, async () => {
+    await signIn({ signInId: "different", passwordVerified: true, otpVerified: true });
+    await signIn({
+      passwordVerified: scenario.passwordVerified,
+      otpVerified: scenario.otpVerified,
+    });
+    const initial = await exchangeCode("sign-in");
+    const renewed = await refresh(initial.refresh_token as string);
+    const switched = await call(postTokenOrganization, {
+      url: "/token/organization",
+      bearer: initial.access_token as string,
+      body: { client_id: "app", organization_id: organizationId },
+    });
+    for (const tokens of [initial, renewed.json, switched.json]) {
+      const claims = decodeJwt(tokens.id_token as string);
+      assert.deepEqual(claims.amr, scenario.methods);
+      assert.equal(
+        claims.acr,
+        scenario.passwordVerified && scenario.otpVerified ? "mfa" : undefined
+      );
+    }
+  });
+}
+
 test("app sessions inherit OTP completion from the sign-in that authorized them", async () => {
   await enroll();
-  const { sessionId } = await signIn({ signInId: "verified", otpVerified: true });
-  const refreshed = await refresh(await exchangeCode("verified"));
+  const { sessionId } = await signIn({
+    signInId: "verified",
+    passwordVerified: true,
+    otpVerified: true,
+  });
+  const initial = await exchangeCode("verified");
+  const refreshed = await refresh(initial.refresh_token as string);
   assert.equal(refreshed.statusCode, 200);
   assert.deepEqual(decodeJwt(refreshed.json.id_token as string).amr, ["pwd", "otp"]);
   await context.db.delete(sessions).where(eq(sessions.id, sessionId));

@@ -157,6 +157,7 @@ export const postOpaqueLoginFinish = withRateLimit("opaque", (body) => {
         keyState: passwordUnlockAllowed ? "unlocked" : "locked",
         otpRequired,
         otpVerified: false,
+        passwordVerified: true,
         ...newSignInData(request),
       });
       const ttlSeconds = await getSessionTtlSeconds(context, "user");

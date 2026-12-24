@@ -360,6 +360,7 @@ export interface SessionData {
   pendingAuthId?: string;
   otpRequired?: boolean;
   otpVerified?: boolean;
+  passwordVerified?: boolean;
   signInId?: string;
   parentSignInId?: string;
   signInCreatedAt?: string;

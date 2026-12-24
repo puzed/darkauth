@@ -544,21 +544,26 @@ export async function listUserSignIns(context: Context, sub: string, currentSign
 
 const signInIdOf = sql`coalesce(${sessions.data}->>'signInId', ${sessions.data}->>'parentSignInId')`;
 
-export async function isSignInOtpVerified(
+export async function getSignInAuthentication(
   context: Context,
   sub: string,
   signInId?: string | null
-): Promise<boolean> {
-  if (!signInId) return false;
-  const verified = await context.db.query.sessions.findFirst({
+) {
+  if (!signInId) return { otpVerified: false, passwordVerified: false };
+  const row = await context.db.query.sessions.findFirst({
     where: and(
       eq(sessions.userSub, sub),
       eq(sessions.cohort, "user"),
-      sql`${signInIdOf} = ${signInId}`,
-      sql`${sessions.data}->>'otpVerified' = 'true'`
+      sql`${signInIdOf} = ${signInId}`
     ),
+    columns: { data: true },
+    orderBy: sql`(${sessions.data}->>'otpVerified' = 'true') desc nulls last`,
   });
-  return !!verified;
+  const data = row?.data as SessionData | undefined;
+  return {
+    otpVerified: data?.otpVerified === true,
+    passwordVerified: data?.passwordVerified === true,
+  };
 }
 
 export async function deleteUserSignIn(

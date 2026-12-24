@@ -22,7 +22,7 @@ import {
   getRefreshTokenTtlSeconds,
   getSession,
   getSessionTtlSeconds,
-  isSignInOtpVerified,
+  getSignInAuthentication,
   issueRefreshTokenCookie,
   issueSessionCookies,
   refreshSessionWithToken,
@@ -110,6 +110,13 @@ export function resolveGrantedScopes(allowedScopes: string[], requestedScope?: s
   return requestedScopes.length > 0 ? requestedScopes : allowedScopes;
 }
 
+function authenticationMethods(data: SessionData) {
+  const methods: string[] = [];
+  if (data.passwordVerified === true) methods.push("pwd");
+  if (data.otpVerified === true) methods.push("otp");
+  return methods.length ? methods : undefined;
+}
+
 export function buildUserIdTokenClaims(data: {
   issuer: string;
   subject: string;
@@ -139,7 +146,7 @@ export function buildUserIdTokenClaims(data: {
     roles: data.roles && data.roles.length > 0 ? data.roles : undefined,
     permissions: data.permissions && data.permissions.length > 0 ? data.permissions : undefined,
     nonce: data.nonce,
-    acr: data.amr ? "mfa" : undefined,
+    acr: data.amr?.includes("pwd") && data.amr.includes("otp") ? "mfa" : undefined,
     amr: data.amr,
   };
 }
@@ -339,7 +346,8 @@ export const postTokenOrganization = withRateLimit("token")(
       if (!user) throw new InvalidGrantError("User not found");
 
       const organizationSignInId = typeof payload.sid === "string" ? payload.sid : undefined;
-      const otpVerified = await isSignInOtpVerified(context, user.sub, organizationSignInId);
+      const authentication = await getSignInAuthentication(context, user.sub, organizationSignInId);
+      const { otpVerified } = authentication;
       if (client.requireTwoFactor && !otpVerified) {
         throw new InvalidGrantError("Two-factor authentication required");
       }
@@ -389,7 +397,7 @@ export const postTokenOrganization = withRateLimit("token")(
         orgSlug: organizationSlug,
         roles: roleKeys,
         permissions: uniquePermissions,
-        amr: ["pwd"],
+        amr: authenticationMethods(authentication),
       });
       const idToken = await signJWT(
         context,
@@ -436,7 +444,7 @@ export const postTokenOrganization = withRateLimit("token")(
           scope: grantedScope,
           keyState: "locked",
           parentSignInId: organizationSignInId,
-          otpVerified,
+          ...authentication,
         } satisfies SessionData;
         const s = await createSession(context, "user", sessionData);
         tokenResponse.refresh_token = s.refreshToken;
@@ -533,11 +541,13 @@ export const postToken = withRateLimit("token")(
           const existingOtpRequired =
             clientRequiresTwoFactor || (await isUserOtpRequired(context, refreshActor.userSub));
           if (existingOtpRequired && !otpVerified) {
-            otpVerified = await isSignInOtpVerified(
-              context,
-              refreshActor.userSub,
-              existingUserSessionData.parentSignInId
-            );
+            otpVerified = (
+              await getSignInAuthentication(
+                context,
+                refreshActor.userSub,
+                existingUserSessionData.parentSignInId
+              )
+            ).otpVerified;
           }
           if (existingOtpRequired && !otpVerified) {
             throw new InvalidGrantError("OTP verification required");
@@ -617,13 +627,13 @@ export const postToken = withRateLimit("token")(
           client.idTokenLifetimeSeconds && client.idTokenLifetimeSeconds > 0
             ? client.idTokenLifetimeSeconds
             : 300;
-        let amr: string[] | undefined = ["pwd"];
-        const data = sessionData as Record<string, unknown>;
-        if (data.otpVerified === true) amr = ["pwd", "otp"];
+        const amr = authenticationMethods(sessionData);
         const shouldReuseSessionScope = issuedClientId === providedClientId;
         const grantedScope =
-          shouldReuseSessionScope && typeof data.scope === "string" && data.scope.length > 0
-            ? data.scope
+          shouldReuseSessionScope &&
+          typeof sessionData.scope === "string" &&
+          sessionData.scope.length > 0
+            ? sessionData.scope
             : resolveGrantedScopes(resolveClientScopeKeys(client.scopes), tokenRequest.scope).join(
                 " "
               );
@@ -913,7 +923,8 @@ export const postToken = withRateLimit("token")(
         client.idTokenLifetimeSeconds && client.idTokenLifetimeSeconds > 0
           ? client.idTokenLifetimeSeconds
           : 300;
-      const amr: string[] = ["pwd"];
+      const authentication = await getSignInAuthentication(context, user.sub, authCode.signInId);
+      const amr = authenticationMethods(authentication);
       const issuer = await resolveIssuer(context);
       const idTokenClaims = buildUserIdTokenClaims({
         issuer,
@@ -1006,7 +1017,7 @@ export const postToken = withRateLimit("token")(
           scope: grantedScope,
           keyState: "locked",
           parentSignInId: authCode.signInId ?? undefined,
-          otpVerified: await isSignInOtpVerified(context, user.sub, authCode.signInId),
+          ...authentication,
         } satisfies SessionData;
         const s = await createSession(context, "user", sessionData);
         tokenResponse.refresh_token = s.refreshToken;
