@@ -195,6 +195,7 @@ import {
   postWebAuthnRegisterFinishSchema as userWebAuthnRegisterFinishSchema,
   postWebAuthnRegisterStartSchema as userWebAuthnRegisterStartSchema,
 } from "../controllers/user/webauthn.ts";
+import { patchWebAuthnCredentialSchema as userWebAuthnCredentialRenameSchema } from "../controllers/user/webauthnRename.ts";
 import { schema as userWellKnownJwksSchema } from "../controllers/user/wellKnownJwks.ts";
 import { schema as userWellKnownOpenidSchema } from "../controllers/user/wellKnownOpenid.ts";
 import { schema as userWrappedDrkSchema } from "../controllers/user/wrappedDrk.ts";
@@ -313,6 +314,7 @@ const documentedSchemas: ControllerSchema[] = [
   userPasskeyPrfEnvelopeSchema,
   userWebAuthnCredentialsSchema,
   userWebAuthnCredentialRevokeSchema,
+  userWebAuthnCredentialRenameSchema,
   userRecoveryKeysSchema,
   userRecoveryKeySchema,
   userRecoveryKeyRevokeSchema,

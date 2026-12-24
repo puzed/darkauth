@@ -1,4 +1,4 @@
-import { and, eq, gt, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, type SQL } from "drizzle-orm";
 import { keyEnvelopes, webauthnChallenges, webauthnCredentials } from "../db/schema.ts";
 import { ConflictError, NotFoundError, ValidationError } from "../errors.ts";
 import type { Context } from "../types.ts";
@@ -110,11 +110,35 @@ export async function createWebAuthnCredential(
   return row;
 }
 
+async function selectWebAuthnCredentials(context: Context, where: SQL | undefined) {
+  const rows = await context.db
+    .select({
+      credential: webauthnCredentials,
+      activePrfEnvelopeId: keyEnvelopes.envelopeId,
+    })
+    .from(webauthnCredentials)
+    .leftJoin(
+      keyEnvelopes,
+      and(
+        eq(keyEnvelopes.envelopeId, webauthnCredentials.prfEnvelopeId),
+        eq(keyEnvelopes.sub, webauthnCredentials.sub),
+        eq(keyEnvelopes.type, "passkey_prf"),
+        isNull(keyEnvelopes.revokedAt)
+      )
+    )
+    .where(where);
+  return rows.map(({ credential, activePrfEnvelopeId }) => ({
+    ...credential,
+    prfEnvelopeId: activePrfEnvelopeId,
+  }));
+}
+
 export async function getWebAuthnCredential(context: Context, credentialId: string) {
   validateIdentifier(credentialId, "credentialId");
-  const row = await context.db.query.webauthnCredentials.findFirst({
-    where: eq(webauthnCredentials.credentialId, credentialId),
-  });
+  const [row] = await selectWebAuthnCredentials(
+    context,
+    eq(webauthnCredentials.credentialId, credentialId)
+  );
   if (!row) throw new NotFoundError("WebAuthn credential not found");
   return row;
 }
@@ -136,9 +160,7 @@ export async function listWebAuthnCredentials(
   validateIdentifier(sub, "sub");
   const conditions = [eq(webauthnCredentials.sub, sub)];
   if (!options.includeRevoked) conditions.push(isNull(webauthnCredentials.revokedAt));
-  return await context.db.query.webauthnCredentials.findMany({
-    where: and(...conditions),
-  });
+  return await selectWebAuthnCredentials(context, and(...conditions));
 }
 
 export async function revokeWebAuthnCredential(
@@ -199,7 +221,7 @@ export async function updateWebAuthnCredentialUsage(
     .returning();
   const row = rows[0];
   if (!row) throw new NotFoundError("WebAuthn credential not found");
-  return row;
+  return await getWebAuthnCredential(context, row.credentialId);
 }
 
 export async function createPasskeyPrfEnvelope(
@@ -220,37 +242,54 @@ export async function createPasskeyPrfEnvelope(
 ) {
   if (!data.prfResultConfirmed) throw new ValidationError("PRF result confirmation is required");
   validateCiphertext(data.prfSalt, "prfSalt");
-  const credential = await getWebAuthnCredential(context, data.credentialId);
-  if (credential.sub !== data.sub) throw new ValidationError("Credential subject mismatch");
-  if (credential.revokedAt) throw new ValidationError("Credential is revoked");
-  if (!credential.prfSupported) throw new ValidationError("Credential is auth-only");
-  if (credential.prfEnvelopeId) throw new ConflictError("Credential already has a PRF envelope");
-  const envelope = await createKeyEnvelope(context, {
-    envelopeId: data.envelopeId,
-    keyId: data.keyId,
-    sub: data.sub,
-    type: "passkey_prf",
-    label: data.label ?? null,
-    wrappingAlg: data.wrappingAlg,
-    wrappedKey: data.wrappedKey,
-    aad: data.aad,
-    metadata: {
-      ...(data.metadata ?? {}),
-      credential_id: data.credentialId,
-      prf_result_confirmed: true,
-    },
-  });
-  await context.db
-    .update(webauthnCredentials)
-    .set({ prfSalt: data.prfSalt, prfEnvelopeId: envelope.envelopeId })
-    .where(
-      and(
-        eq(webauthnCredentials.credentialId, data.credentialId),
-        eq(webauthnCredentials.sub, data.sub),
-        isNull(webauthnCredentials.prfEnvelopeId)
+  validateIdentifier(data.credentialId, "credentialId");
+  return await context.db.transaction(async (tx) => {
+    const [credential] = await tx
+      .select()
+      .from(webauthnCredentials)
+      .where(
+        and(
+          eq(webauthnCredentials.credentialId, data.credentialId),
+          eq(webauthnCredentials.sub, data.sub)
+        )
       )
-    );
-  return envelope;
+      .for("update");
+    if (!credential) throw new NotFoundError("WebAuthn credential not found");
+    if (credential.revokedAt) throw new ValidationError("Credential is revoked");
+    if (!credential.prfSupported) throw new ValidationError("Credential is auth-only");
+    if (credential.prfEnvelopeId) {
+      const activeEnvelope = await tx.query.keyEnvelopes.findFirst({
+        columns: { envelopeId: true },
+        where: and(
+          eq(keyEnvelopes.envelopeId, credential.prfEnvelopeId),
+          eq(keyEnvelopes.sub, data.sub),
+          eq(keyEnvelopes.type, "passkey_prf"),
+          isNull(keyEnvelopes.revokedAt)
+        ),
+      });
+      if (activeEnvelope) throw new ConflictError("Credential already has a PRF envelope");
+    }
+    const envelope = await createKeyEnvelope({ ...context, db: tx } as Context, {
+      envelopeId: data.envelopeId,
+      keyId: data.keyId,
+      sub: data.sub,
+      type: "passkey_prf",
+      label: data.label ?? null,
+      wrappingAlg: data.wrappingAlg,
+      wrappedKey: data.wrappedKey,
+      aad: data.aad,
+      metadata: {
+        ...(data.metadata ?? {}),
+        credential_id: data.credentialId,
+        prf_result_confirmed: true,
+      },
+    });
+    await tx
+      .update(webauthnCredentials)
+      .set({ prfSalt: data.prfSalt, prfEnvelopeId: envelope.envelopeId })
+      .where(eq(webauthnCredentials.credentialId, credential.credentialId));
+    return envelope;
+  });
 }
 
 export async function getPasskeyPrfUnlockMaterial(
@@ -283,8 +322,9 @@ export async function getPasskeyPrfUnlockMaterial(
 export function credentialCanUnlockWithPrf(row: {
   prfSupported: boolean;
   prfEnvelopeId: string | null;
+  revokedAt?: Date | null;
 }) {
-  return row.prfSupported && Boolean(row.prfEnvelopeId);
+  return !row.revokedAt && row.prfSupported && Boolean(row.prfEnvelopeId);
 }
 
 function validateIdentifier(value: string, name: string) {

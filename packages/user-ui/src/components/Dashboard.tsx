@@ -14,6 +14,7 @@ interface SessionData {
   sub: string;
   name?: string;
   email?: string;
+  signInEmail?: string | null;
   keyState?: KeyState;
   organizationSlug?: string;
 }
@@ -114,7 +115,7 @@ export default function Dashboard({
         {keyState !== "unlocked" ? (
           <KeyUnlockPanel
             sub={sessionData.sub}
-            email={sessionData.email}
+            email={sessionData.signInEmail || sessionData.email}
             onUnlocked={(session) => setKeyState(session?.keyState || "unlocked")}
           />
         ) : null}

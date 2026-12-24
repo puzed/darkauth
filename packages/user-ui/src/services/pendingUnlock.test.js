@@ -55,7 +55,7 @@ test("passkey continuation is single use and unlocks only after OTP for the matc
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const dependencies = {
-    "../components/KeyUnlockPanel": {},
+    "./accountUnlock": {},
     "./api": { __esModule: true, default: api },
     "./crypto": { __esModule: true, default: { clearSensitiveData: (bytes) => bytes.fill(0) } },
     "./logger": { logger: { warn() {} } },

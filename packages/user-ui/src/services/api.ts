@@ -1372,6 +1372,17 @@ class ApiService {
     return Array.isArray(data) ? data : data.credentials;
   }
 
+  async renameWebAuthnCredential(
+    credentialId: string,
+    label: string
+  ): Promise<WebAuthnCredentialResponse> {
+    const { credential } = await this.request<{ credential: WebAuthnCredentialResponse }>(
+      `/webauthn/credentials/${encodeURIComponent(credentialId)}`,
+      { method: "PATCH", body: JSON.stringify({ label }) }
+    );
+    return credential;
+  }
+
   async revokeWebAuthnCredential(credentialId: string): Promise<WebAuthnCredentialResponse> {
     const data = await this.request<
       { credential: WebAuthnCredentialResponse } | WebAuthnCredentialResponse

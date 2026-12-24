@@ -1,39 +1,16 @@
-import {
-  Alert,
-  Button,
-  cx,
-  Field,
-  Identity,
-  ItemList,
-  LoadingState,
-  PasswordInput,
-  RadioCards,
-  Select,
-} from "@DarkAuth/ui";
+import { Alert, Button, cx, Identity, ItemList, LoadingState, RadioCards } from "@DarkAuth/ui";
 import { Building2, Check, KeyRound, Mail, User } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useBranding } from "../hooks/useBranding";
-import apiService, {
-  type DeviceApprovalResponse,
-  type UserOrganization,
-  type WebAuthnCredentialResponse,
-} from "../services/api";
+import { loadArkFromAvailableLocalUnlocks, withPasswordProof } from "../services/accountUnlock";
+import apiService, { type UserOrganization } from "../services/api";
 import cryptoService, { fromBase64Url, sha256Base64Url, toBase64Url } from "../services/crypto";
-import deviceKeyStore from "../services/deviceKeyStore";
 import { logger } from "../services/logger";
-import opaqueService from "../services/opaque";
 import { resolveAccountKeyId } from "../services/sessionUnlock";
-import { getUnlockedArk, saveUnlockedArk } from "../services/unlockedArk";
-import {
-  defaultUnlockPolicy,
-  isUnlockMethodAllowed,
-  type UnlockMethod,
-  type UnlockPolicy,
-} from "../services/unlockPolicy";
-import { browserSupportsWebAuthn, unlockPasskeyArk } from "../services/webauthn";
+import { defaultUnlockPolicy, type UnlockPolicy } from "../services/unlockPolicy";
 import AuthFrame from "./AuthFrame";
 import styles from "./Authorize.module.css";
-import { unlockArkWithExportKey } from "./KeyUnlockPanel";
+import { KeyUnlockFlow } from "./KeyUnlockPanel";
 
 interface ScopeInfo {
   scope: string;
@@ -116,14 +93,7 @@ export default function Authorize({
   const branding = useBranding();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [recoveryVisible, setRecoveryVisible] = useState(false);
-  const [unlockMethod, setUnlockMethod] = useState<UnlockMethod>("password");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [recoverySecret, setRecoverySecret] = useState("");
-  const [passkeys, setPasskeys] = useState<WebAuthnCredentialResponse[]>([]);
-  const [selectedPasskeyId, setSelectedPasskeyId] = useState("");
-
-  const [recoveryLoading, setRecoveryLoading] = useState(false);
+  const [unlockVisible, setUnlockVisible] = useState(false);
   const [keyUnlocked, setKeyUnlocked] = useState(sessionData.keyState === "unlocked");
   const [organizations, setOrganizations] = useState<UserOrganization[]>(
     previewData?.organizations || []
@@ -131,29 +101,18 @@ export default function Authorize({
   const [organizationsLoading, setOrganizationsLoading] = useState(
     previewData?.organizationsLoading ?? !previewData
   );
-  const [trustedDeviceCount, setTrustedDeviceCount] = useState(
-    previewData?.trustedDeviceCount || 0
+  const [unlockPolicy, setUnlockPolicy] = useState<UnlockPolicy | null>(
+    previewData
+      ? (authRequest.unlockPolicy ?? defaultUnlockPolicy)
+      : (authRequest.unlockPolicy ?? null)
   );
-  const [unlockPolicy, setUnlockPolicy] = useState<UnlockPolicy>(
-    authRequest.unlockPolicy || defaultUnlockPolicy
-  );
-  const [deviceApproval, setDeviceApproval] = useState<DeviceApprovalResponse | null>(null);
-  const [deviceApprovalCode, setDeviceApprovalCode] = useState<string | null>(null);
-  const [deviceApprovalLoading, setDeviceApprovalLoading] = useState(false);
-  const [deviceApprovalStatus, setDeviceApprovalStatus] = useState<string | null>(null);
-  const deviceApprovalPollRef = useRef<number | null>(null);
-  const activeApprovalIdRef = useRef<string | null>(null);
+  const [policyError, setPolicyError] = useState(false);
   const autoFinalizeStartedRef = useRef(false);
   const [autoFinalizing, setAutoFinalizing] = useState(!!authRequest.autoFinalize && !previewData);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState(
     authRequest.organizationId || sessionData.organizationId || ""
   );
-  const [_zkKeyPair, setZkKeyPair] = useState<{
-    publicKey: CryptoKey;
-    privateKey: CryptoKey;
-  } | null>(null);
   const permissionsId = useId();
-  const approvalId = useId();
   const unlockId = useId();
   const appName = authRequest.clientName || "Application";
   const explicitOrganizationId = authRequest.organizationId || "";
@@ -175,40 +134,6 @@ export default function Authorize({
     requireOrganizationSelection &&
     (activeOrganizations.length === 1 || selectedOrganizationLocked);
   const keyLockedForZk = authRequest.hasZk && !keyUnlocked;
-  const allUnlockOptions: Array<{ value: UnlockMethod; label: string }> = [
-    { value: "password", label: "Password" },
-    { value: "passkey", label: "PRF passkey" },
-    { value: "trusted_device", label: "This trusted browser" },
-    { value: "recovery", label: "Recovery key" },
-    { value: "new_key", label: "Create new keys" },
-  ];
-  const unlockOptions = allUnlockOptions.filter((option) =>
-    isUnlockMethodAllowed(unlockPolicy, option.value)
-  );
-  const firstUnlockMethod = unlockOptions[0]?.value || "recovery";
-  const hasTrustedDevices =
-    trustedDeviceCount > 0 && isUnlockMethodAllowed(unlockPolicy, "trusted_device");
-  const primaryLockedAction = hasTrustedDevices ? "Accept on another device" : "Unlock keys";
-
-  const generateZkKeyPair = useCallback(async () => {
-    try {
-      const keyPair = await cryptoService.generateECDHKeyPair();
-      setZkKeyPair(keyPair);
-    } catch (error) {
-      logger.error(error, "Failed to generate ZK key pair");
-      setError("Failed to initialize zero-knowledge delivery");
-    }
-  }, []);
-
-  useEffect(() => {
-    if (previewData) {
-      return;
-    }
-    if (authRequest.hasZk) {
-      generateZkKeyPair();
-    }
-  }, [authRequest.hasZk, generateZkKeyPair, previewData]);
-
   useEffect(() => {
     if (previewData) {
       const nextOrganizations = previewData.organizations || [];
@@ -217,13 +142,9 @@ export default function Authorize({
       );
       setOrganizations(nextOrganizations);
       setOrganizationsLoading(previewData.organizationsLoading ?? false);
-      setTrustedDeviceCount(previewData.trustedDeviceCount || 0);
       setUnlockPolicy(authRequest.unlockPolicy || defaultUnlockPolicy);
       setError(null);
-      setRecoveryVisible(false);
-      setDeviceApproval(null);
-      setDeviceApprovalCode(null);
-      setDeviceApprovalStatus(null);
+      setUnlockVisible(false);
       setSelectedOrganizationId(() => {
         if (!requireOrganizationSelection) return "";
         if (
@@ -298,61 +219,7 @@ export default function Authorize({
   ]);
 
   useEffect(() => {
-    if (previewData) {
-      setTrustedDeviceCount(previewData.trustedDeviceCount || 0);
-      return;
-    }
-    if (!authRequest.hasZk || keyUnlocked) {
-      setTrustedDeviceCount(0);
-      return;
-    }
-    let cancelled = false;
-    apiService
-      .getTrustedDevices()
-      .then((devices) => {
-        if (!cancelled) {
-          setTrustedDeviceCount(devices.filter((device) => !device.revoked_at).length);
-        }
-      })
-      .catch((error) => {
-        logger.warn(error, "Failed to load trusted devices");
-        if (!cancelled) setTrustedDeviceCount(0);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [authRequest.hasZk, keyUnlocked, previewData]);
-
-  useEffect(() => {
-    return () => {
-      activeApprovalIdRef.current = null;
-      if (deviceApprovalPollRef.current) {
-        window.clearInterval(deviceApprovalPollRef.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (previewData || !authRequest.hasZk || authRequest.autoFinalize) return;
-    let cancelled = false;
-    getUnlockedArk(sessionData.sub).then((ark) => {
-      if (ark) cryptoService.clearSensitiveData(ark);
-      if (!cancelled) setKeyUnlocked(!!ark);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [authRequest.autoFinalize, authRequest.hasZk, previewData, sessionData.sub]);
-
-  useEffect(() => {
-    if (previewData) {
-      setUnlockPolicy(authRequest.unlockPolicy || defaultUnlockPolicy);
-      return;
-    }
-    if (!authRequest.hasZk) {
-      setUnlockPolicy(authRequest.unlockPolicy || defaultUnlockPolicy);
-      return;
-    }
+    if (previewData || !authRequest.hasZk) return;
     let cancelled = false;
     apiService
       .getUnlockPolicy()
@@ -360,18 +227,12 @@ export default function Authorize({
         if (!cancelled) setUnlockPolicy(policy);
       })
       .catch(() => {
-        if (!cancelled) setUnlockPolicy(authRequest.unlockPolicy || defaultUnlockPolicy);
+        if (!cancelled && !authRequest.unlockPolicy) setPolicyError(true);
       });
     return () => {
       cancelled = true;
     };
   }, [authRequest.hasZk, authRequest.unlockPolicy, previewData]);
-
-  useEffect(() => {
-    if (!isUnlockMethodAllowed(unlockPolicy, unlockMethod)) {
-      setUnlockMethod(firstUnlockMethod);
-    }
-  }, [firstUnlockMethod, unlockMethod, unlockPolicy]);
 
   const getScopeInfo = (scope: string): ScopeInfo => {
     const info = SCOPE_DESCRIPTIONS[scope];
@@ -554,159 +415,11 @@ export default function Authorize({
     return accountKey.key_id;
   };
 
-  const generateVerificationCode = () => {
-    const bytes = new Uint8Array(4);
-    crypto.getRandomValues(bytes);
-    const value = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
-    return String(value % 1000000).padStart(6, "0");
-  };
-
-  const stopDeviceApprovalPolling = () => {
-    activeApprovalIdRef.current = null;
-    if (deviceApprovalPollRef.current) {
-      window.clearInterval(deviceApprovalPollRef.current);
-      deviceApprovalPollRef.current = null;
-    }
-  };
-
-  const consumeDeviceApproval = async (approval: DeviceApprovalResponse, privateKey: CryptoKey) => {
-    const encryptedApproval = approval.encrypted_approval;
-    if (!encryptedApproval) return false;
-    let ark: Uint8Array | null = null;
-    try {
-      ark = await cryptoService.decryptDeviceApprovalJWE(encryptedApproval, privateKey, {
-        sub: sessionData.sub,
-        requestId: approval.request_id,
-      });
-      stopDeviceApprovalPolling();
-      setDeviceApprovalStatus("Approved. Finalizing authorization...");
-      await finishUnlockWithArk(ark);
-    } catch (error) {
-      stopDeviceApprovalPolling();
-      setDeviceApprovalStatus(null);
-      setError(error instanceof Error ? error.message : "Device approval failed");
-    } finally {
-      if (ark) {
-        cryptoService.clearSensitiveData(ark);
-      }
-    }
-    return true;
-  };
-
-  const startDeviceApprovalPolling = (
-    approval: DeviceApprovalResponse,
-    privateKey: CryptoKey,
-    publicJwk: JsonWebKey
-  ) => {
-    stopDeviceApprovalPolling();
-    activeApprovalIdRef.current = approval.request_id;
-    let attempts = 0;
-    const tick = async () => {
-      attempts += 1;
-      try {
-        const consumed = await apiService.consumeDeviceApproval(approval.request_id, {
-          newDeviceProof: await sha256Base64Url(JSON.stringify(publicJwk)),
-        });
-        if (activeApprovalIdRef.current !== approval.request_id) return;
-        const status = consumed.status || "pending";
-        if (consumed.encrypted_approval) {
-          await consumeDeviceApproval(consumed, privateKey);
-        } else if (status === "denied" || status === "expired") {
-          stopDeviceApprovalPolling();
-          setDeviceApprovalStatus(
-            status === "denied"
-              ? "The approval request was denied."
-              : "The approval request expired."
-          );
-        } else if (attempts > 40) {
-          stopDeviceApprovalPolling();
-          setDeviceApprovalStatus("Approval timed out. You can try again or enter your password.");
-        } else {
-          setDeviceApprovalStatus("Waiting for approval on another trusted device...");
-        }
-      } catch {
-        if (activeApprovalIdRef.current !== approval.request_id) return;
-        if (attempts > 40) {
-          stopDeviceApprovalPolling();
-          setDeviceApprovalStatus("Approval timed out. You can try again or enter your password.");
-        } else {
-          logger.debug({ requestId: approval.request_id }, "Device approval still pending");
-        }
-      }
-    };
-    void tick();
-    deviceApprovalPollRef.current = window.setInterval(tick, 3000);
-  };
-
-  const cancelDeviceApproval = () => {
-    stopDeviceApprovalPolling();
-    setDeviceApproval(null);
-    setDeviceApprovalCode(null);
-    setDeviceApprovalStatus(null);
-  };
-
-  const requestDeviceApproval = async () => {
-    if (!isUnlockMethodAllowed(unlockPolicy, "trusted_device")) {
-      setRecoveryVisible(true);
-      setUnlockMethod(firstUnlockMethod);
-      setError("Trusted-device approval is disabled by your organization policy.");
-      return;
-    }
-    if (!hasTrustedDevices) {
-      setRecoveryVisible(true);
-      setUnlockMethod(firstUnlockMethod);
-      setError(
-        isUnlockMethodAllowed(unlockPolicy, "password")
-          ? "No trusted devices are available. Enter your password to continue."
-          : "No trusted devices are available. Choose another unlock method to continue."
-      );
-      return;
-    }
-    setDeviceApprovalLoading(true);
-    setError(null);
-    setDeviceApprovalStatus(null);
-    try {
-      const url = new URL(window.location.href);
-      const clientId = url.searchParams.get("client_id") || authRequest.clientId || "";
-      if (!clientId) {
-        throw new Error("Missing client id for device approval");
-      }
-      const keyPair = await cryptoService.generateECDHKeyPair();
-      const publicJwk = await cryptoService.exportPublicKeyJWK(keyPair.publicKey);
-      const code = generateVerificationCode();
-      const approval = await apiService.createDeviceApproval({
-        newDevicePublicJwk: publicJwk,
-        authorizationRequestId: authRequest.requestId,
-        clientId,
-        stateHash: await sha256Base64Url(authRequest.state || ""),
-        verificationCodeHash: await sha256Base64Url(code),
-      });
-      const nextApproval = {
-        ...approval,
-        verification_code: approval.verification_code || code,
-      };
-      setDeviceApproval(nextApproval);
-      setDeviceApprovalCode(nextApproval.verification_code || code);
-      setDeviceApprovalStatus("Waiting for approval on another trusted device...");
-      setRecoveryVisible(false);
-      startDeviceApprovalPolling(nextApproval, keyPair.privateKey, publicJwk);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Failed to request device approval");
-    } finally {
-      setDeviceApprovalLoading(false);
-    }
-  };
-
-  const showUnlockStep = async (auto: boolean) => {
+  const showUnlockStep = async () => {
     setKeyUnlocked(false);
-    if (silentRequest && (await returnRequestToApp("interaction_required"))) return;
-    if (!auto && hasTrustedDevices) {
-      await requestDeviceApproval();
-      return;
-    }
-    setRecoveryVisible(true);
-    setUnlockMethod(firstUnlockMethod);
-    if (!auto) setError("Unlock your encryption keys to continue.");
+    if (silentRequest && (await returnRequestToApp("interaction_required"))) return true;
+    setUnlockVisible(true);
+    return false;
   };
 
   const handleAuthorize = async (approve: boolean, auto = false): Promise<boolean> => {
@@ -724,6 +437,7 @@ export default function Authorize({
       return false;
     }
     if (previewData) {
+      if (approve && keyLockedForZk) setUnlockVisible(true);
       return false;
     }
 
@@ -732,12 +446,14 @@ export default function Authorize({
 
     try {
       if (approve && authRequest.hasZk) {
-        const ark = await getUnlockedArk(sessionData.sub);
-        if (!ark) {
-          setLoading(false);
-          await showUnlockStep(auto);
-          return false;
+        const policy = unlockPolicy ?? (await apiService.getUnlockPolicy().catch(() => null));
+        if (!unlockPolicy && policy) setUnlockPolicy(policy);
+        if (policy?.requireKeyUnlockForZk !== false && sessionData.keyState !== "unlocked") {
+          const session = await apiService.getSession().catch(() => null);
+          if (session?.keyState !== "unlocked") return await showUnlockStep();
         }
+        const ark = await loadArkFromAvailableLocalUnlocks(sessionData.sub, policy ?? undefined);
+        if (!ark) return await showUnlockStep();
         try {
           setKeyUnlocked(true);
           await finalizeWithZk(ark, auto);
@@ -809,273 +525,32 @@ export default function Authorize({
     });
   });
 
-  const verifyCurrentPassword = async (email: string): Promise<Uint8Array | null> => {
-    const started = await opaqueService.startLogin(email, currentPassword);
-    try {
-      const verifyStart = await apiService.passwordVerifyStart(started.request);
-      const finish = await opaqueService
-        .finishLogin(verifyStart.message, started.state)
-        .catch(() => null);
-      if (!finish) return null;
-      cryptoService.clearSensitiveData(finish.sessionKey);
-      return finish.exportKey;
-    } finally {
-      opaqueService.clearState(started.state);
-    }
-  };
-
-  const finishUnlockWithArk = async (ark: Uint8Array) => {
-    await saveUnlockedArk(sessionData.sub, ark);
-    setKeyUnlocked(true);
-    setRecoveryVisible(false);
-    await finalizeWithZk(ark);
-  };
-
-  const generateNewKeys = async () => {
-    if (!isUnlockMethodAllowed(unlockPolicy, "new_key")) {
-      setError("Creating password-based encryption keys is disabled by your organization policy.");
-      return;
-    }
-    const passwordSignInEmail = sessionData.signInEmail || sessionData.email;
-    if (!passwordSignInEmail) {
-      setError("Email is required to initialize keys");
-      return;
-    }
-    if (!currentPassword) {
-      setError("Enter your current password");
-      return;
-    }
-    setRecoveryLoading(true);
-    setError(null);
-    let exportKey: Uint8Array | null = null;
-    let keys: Awaited<ReturnType<typeof cryptoService.deriveKeysFromExportKey>> | null = null;
-    let drk: Uint8Array | null = null;
-    try {
-      exportKey = await verifyCurrentPassword(passwordSignInEmail);
-      if (!exportKey) {
-        setError("Current password is incorrect");
-        return;
-      }
-      keys = await cryptoService.deriveKeysFromExportKey(exportKey, sessionData.sub);
-      drk = await cryptoService.generateDRK();
-      const wrappedDrk = await cryptoService.wrapDRK(drk, keys.wrapKey, sessionData.sub);
-      await apiService.putWrappedDrk(toBase64Url(wrappedDrk));
-      await storePasswordEnvelope(drk, keys.wrapKey);
+  const generateNewKeys = (email: string, password: string) =>
+    withPasswordProof(email, password, async (exportKey, provePassword) => {
+      const keys = await cryptoService.deriveKeysFromExportKey(exportKey, sessionData.sub);
+      let drk: Uint8Array | null = null;
       try {
-        const kp = await cryptoService.generateECDHKeyPair();
-        const pub = await cryptoService.exportPublicKeyJWK(kp.publicKey);
-        await apiService.putEncPublicJwk(pub);
-        const privJwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
-        const wrappedPriv = await cryptoService.wrapEncPrivateJwkWithDrk(privJwk, drk);
-        await apiService.putWrappedEncPrivateJwk(wrappedPriv);
-      } catch (err) {
-        logger.warn(
-          err instanceof Error
-            ? { name: err.name, message: err.message, stack: err.stack }
-            : { detail: String(err) },
-          "Failed to refresh encryption keys"
-        );
-      }
-      setCurrentPassword("");
-      const drkForHandoff = drk.slice();
-      cryptoService.clearSensitiveData(drk);
-      try {
-        await finishUnlockWithArk(drkForHandoff);
+        await provePassword();
+        drk = await cryptoService.generateDRK();
+        const wrappedDrk = await cryptoService.wrapDRK(drk, keys.wrapKey, sessionData.sub);
+        await apiService.putWrappedDrk(toBase64Url(wrappedDrk));
+        await storePasswordEnvelope(drk, keys.wrapKey);
+        try {
+          const kp = await cryptoService.generateECDHKeyPair();
+          const pub = await cryptoService.exportPublicKeyJWK(kp.publicKey);
+          await apiService.putEncPublicJwk(pub);
+          const privJwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+          const wrappedPriv = await cryptoService.wrapEncPrivateJwkWithDrk(privJwk, drk);
+          await apiService.putWrappedEncPrivateJwk(wrappedPriv);
+        } catch (error) {
+          logger.warn(error, "Failed to refresh encryption keys");
+        }
+        return drk.slice();
       } finally {
-        cryptoService.clearSensitiveData(drkForHandoff);
+        cryptoService.clearSensitiveData(keys.masterKey, keys.wrapKey, keys.deriveKey);
+        if (drk) cryptoService.clearSensitiveData(drk);
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to initialize new keys");
-    } finally {
-      const arraysToClear = [
-        exportKey,
-        keys?.masterKey,
-        keys?.wrapKey,
-        keys?.deriveKey,
-        drk,
-      ].filter((value): value is Uint8Array => value instanceof Uint8Array);
-      if (arraysToClear.length > 0) cryptoService.clearSensitiveData(...arraysToClear);
-      setRecoveryLoading(false);
-    }
-  };
-
-  const unlockWithRecoveryKey = async () => {
-    const secret = recoverySecret.trim();
-    if (!secret) {
-      setError("Enter your recovery key");
-      return;
-    }
-    setRecoveryLoading(true);
-    setError(null);
-    let secretBytes: Uint8Array | null = null;
-    let verifier: Uint8Array | null = null;
-    let wrapKey: Uint8Array | null = null;
-    let ark: Uint8Array | null = null;
-    try {
-      const recoveryKeys = await apiService.getRecoveryKeys();
-      const active = recoveryKeys.find((key) => !key.revoked_at);
-      if (!active?.recovery_key_id) {
-        throw new Error("No recovery key is registered for this account.");
-      }
-      secretBytes = fromBase64Url(secret);
-      verifier = await cryptoService.deriveRecoveryVerifier(secretBytes);
-      const used = await apiService.recordRecoveryKeyUse(
-        active.recovery_key_id,
-        toBase64Url(verifier)
-      );
-      if (!used.envelope) {
-        throw new Error("Recovery key envelope is missing.");
-      }
-      wrapKey = await cryptoService.deriveRecoveryKeyMaterial(secretBytes, sessionData.sub);
-      ark = await cryptoService.unwrapKeyMaterial(
-        fromBase64Url(used.envelope.wrapped_key),
-        wrapKey,
-        fromBase64Url(used.envelope.aad)
-      );
-      setRecoverySecret("");
-      await finishUnlockWithArk(ark);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Recovery key unlock failed");
-    } finally {
-      const arraysToClear = [secretBytes, verifier, wrapKey, ark].filter(
-        (value): value is Uint8Array => value instanceof Uint8Array
-      );
-      if (arraysToClear.length > 0) {
-        cryptoService.clearSensitiveData(...arraysToClear);
-      }
-      setRecoveryLoading(false);
-    }
-  };
-
-  const unlockWithTrustedDevice = async () => {
-    if (!isUnlockMethodAllowed(unlockPolicy, "trusted_device")) {
-      setError("Trusted-browser encryption unlock is disabled by your organization policy.");
-      return;
-    }
-    setRecoveryLoading(true);
-    setError(null);
-    let ark: Uint8Array | null = null;
-    try {
-      const keybag = await apiService.getKeybag();
-      for (const envelope of keybag.envelopes) {
-        if (envelope.revoked_at || envelope.type !== "trusted_device") continue;
-        const metadata = envelope.metadata || {};
-        const handle =
-          typeof metadata.key_handle === "string"
-            ? metadata.key_handle
-            : typeof metadata.handle === "string"
-              ? metadata.handle
-              : null;
-        if (!handle) continue;
-        const localKey = await deviceKeyStore.getKey(handle);
-        if (!localKey) continue;
-        ark = await cryptoService.unwrapKeyMaterialWithAesKey(
-          fromBase64Url(envelope.wrapped_key),
-          localKey,
-          fromBase64Url(envelope.aad)
-        );
-        await finishUnlockWithArk(ark);
-        return;
-      }
-      throw new Error("This browser does not have a usable trusted-device key.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Trusted-device unlock failed");
-    } finally {
-      if (ark) cryptoService.clearSensitiveData(ark);
-      setRecoveryLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!recoveryVisible || unlockMethod !== "passkey" || previewData) return;
-    let cancelled = false;
-    apiService
-      .getWebAuthnCredentials()
-      .then((credentials) => {
-        if (cancelled) return;
-        const eligible = credentials.filter(
-          (credential) => credential.sub === sessionData.sub && credential.can_unlock
-        );
-        setPasskeys(eligible);
-        setSelectedPasskeyId(eligible[0]?.credential_id || "");
-      })
-      .catch((error) => {
-        if (!cancelled)
-          setError(error instanceof Error ? error.message : "Could not load passkeys");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [recoveryVisible, unlockMethod, previewData, sessionData.sub]);
-
-  const unlockWithPasskey = async () => {
-    if (!isUnlockMethodAllowed(unlockPolicy, "passkey")) {
-      setError("Passkey encryption unlock is disabled by your organization policy.");
-      return;
-    }
-    if (!browserSupportsWebAuthn()) {
-      setError("This browser does not support passkey unlock.");
-      return;
-    }
-    setRecoveryLoading(true);
-    setError(null);
-    let ark: Uint8Array | null = null;
-    try {
-      if (!selectedPasskeyId) throw new Error("No encryption unlock passkey is available.");
-      ark = await unlockPasskeyArk({ sub: sessionData.sub, credentialId: selectedPasskeyId });
-      if (!ark) throw new Error("This passkey did not unlock encryption keys.");
-      await finishUnlockWithArk(ark);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Passkey unlock failed");
-    } finally {
-      if (ark) cryptoService.clearSensitiveData(ark);
-      setRecoveryLoading(false);
-    }
-  };
-
-  const unlockWithCurrentPassword = async () => {
-    if (!isUnlockMethodAllowed(unlockPolicy, "password")) {
-      setError("Password encryption unlock is disabled by your organization policy.");
-      return;
-    }
-    const passwordSignInEmail = sessionData.signInEmail || sessionData.email;
-    if (!passwordSignInEmail) {
-      setError("Email is required to unlock keys");
-      return;
-    }
-    if (!currentPassword) {
-      setError("Enter your current password");
-      return;
-    }
-    setRecoveryLoading(true);
-    setError(null);
-    let exportKey: Uint8Array | null = null;
-    let ark: Uint8Array | null = null;
-    try {
-      exportKey = await verifyCurrentPassword(passwordSignInEmail);
-      if (!exportKey) {
-        setError("Current password is incorrect");
-        return;
-      }
-      ark = await unlockArkWithExportKey(sessionData.sub, exportKey).catch(() => {
-        throw new Error(
-          "Your password is correct, but it did not unlock your encryption keys. Choose another unlock method."
-        );
-      });
-      setCurrentPassword("");
-      await finishUnlockWithArk(ark);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Unlock failed");
-    } finally {
-      const arraysToClear = [exportKey, ark].filter(
-        (value): value is Uint8Array => value instanceof Uint8Array
-      );
-      if (arraysToClear.length > 0) {
-        cryptoService.clearSensitiveData(...arraysToClear);
-      }
-      setRecoveryLoading(false);
-    }
-  };
+    });
 
   if (autoFinalizing) {
     return (
@@ -1084,15 +559,6 @@ export default function Authorize({
       </AuthFrame>
     );
   }
-
-  const unlockActions = {
-    password: unlockWithCurrentPassword,
-    passkey: unlockWithPasskey,
-    trusted_device: unlockWithTrustedDevice,
-    recovery: unlockWithRecoveryKey,
-    new_key: generateNewKeys,
-  };
-  const unlockMethodAllowed = isUnlockMethodAllowed(unlockPolicy, unlockMethod);
 
   return (
     <AuthFrame
@@ -1180,137 +646,61 @@ export default function Authorize({
 
       {error && <Alert tone="danger">{error}</Alert>}
 
-      {deviceApproval && (
-        <section className={styles.panel} aria-labelledby={approvalId}>
-          <h2 id={approvalId} className={styles.heading}>
-            Accept on another trusted browser
-          </h2>
-          <p className={styles.text}>
-            Open Security on a trusted browser, approve this request, and confirm the verification
-            code matches.
-          </p>
-          <div className={styles.code}>{deviceApprovalCode}</div>
-          {deviceApprovalStatus && (
-            <p role="status" className={styles.text}>
-              {deviceApprovalStatus}
-            </p>
-          )}
-        </section>
-      )}
-
-      {recoveryVisible && (
+      {unlockVisible && (
         <section className={styles.panel} aria-labelledby={unlockId}>
           <h2 id={unlockId} className={styles.heading}>
             Unlock encrypted app access
           </h2>
-          <p className={styles.text}>
-            You are signed in, but {appName} needs a zero-knowledge app key from this browser.
-          </p>
-          {unlockOptions.length > 0 ? (
-            <RadioCards
-              label="Unlock method"
-              hideLabel
-              name="unlock_method"
-              value={unlockMethod}
-              onValueChange={setUnlockMethod}
-              options={unlockOptions}
+          <p className={styles.text}>Unlock your encryption keys to continue to {appName}.</p>
+          {unlockPolicy ? (
+            <KeyUnlockFlow
+              key={`${sessionData.sub}:${authRequest.requestId}`}
+              sub={sessionData.sub}
+              email={sessionData.signInEmail || sessionData.email}
+              policy={unlockPolicy}
+              previewApproval={previewData ? !!previewData.trustedDeviceCount : undefined}
+              approvalContext={{
+                authorizationRequestId: authRequest.requestId,
+                clientId:
+                  new URL(window.location.href).searchParams.get("client_id") ||
+                  authRequest.clientId ||
+                  "",
+                state: authRequest.state || "",
+              }}
+              onCreateKeys={generateNewKeys}
+              onUnlocked={async (ark) => {
+                setKeyUnlocked(true);
+                await finalizeWithZk(ark);
+              }}
             />
-          ) : (
-            <p className={styles.text}>No encryption unlock methods are currently available.</p>
-          )}
-          {unlockPolicy.managed && (
-            <p className={styles.text}>
-              Your organization manages which encryption unlock methods are available.
-            </p>
-          )}
-          {unlockMethodAllowed && unlockMethod === "new_key" && (
-            <Alert tone="warning">
-              This creates a new account root key. Existing encrypted app data that depends on the
-              old key may no longer be readable. Enter your password to protect the new key.
+          ) : policyError ? (
+            <Alert tone="danger">
+              Could not load your encryption unlock policy. Reload to try again.
             </Alert>
+          ) : (
+            <LoadingState label="Loading encryption unlock policy" />
           )}
-          {unlockMethodAllowed && (unlockMethod === "password" || unlockMethod === "new_key") && (
-            <Field label="Password">
-              <PasswordInput
-                placeholder="Enter your password"
-                value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
-                autoComplete="current-password"
-              />
-            </Field>
-          )}
-          {unlockMethodAllowed && unlockMethod === "recovery" && (
-            <Field label="Recovery key">
-              <PasswordInput
-                placeholder="Paste your recovery key"
-                value={recoverySecret}
-                onChange={(event) => setRecoverySecret(event.target.value)}
-                autoComplete="off"
-              />
-            </Field>
-          )}
-          {unlockMethodAllowed && unlockMethod === "passkey" && passkeys.length > 1 && (
-            <Field label="Passkey">
-              <Select
-                value={selectedPasskeyId}
-                onValueChange={setSelectedPasskeyId}
-                options={passkeys.map((passkey, index) => ({
-                  value: passkey.credential_id,
-                  label: passkey.label || `Passkey ${index + 1}`,
-                }))}
-              />
-            </Field>
-          )}
-          {unlockMethodAllowed && unlockMethod === "trusted_device" && (
-            <p className={styles.text}>
-              Use the key stored in this browser when it was marked as trusted.
-            </p>
-          )}
-          <Button
-            fullWidth
-            onClick={unlockActions[unlockMethod]}
-            loading={recoveryLoading}
-            disabled={unlockOptions.length === 0}
-          >
-            {recoveryLoading ? "Unlocking..." : "Continue"}
-          </Button>
         </section>
       )}
 
       <div className={cx("da-authorize-actions", styles.actions)}>
-        <Button
-          variant="authorize"
-          fullWidth
-          onClick={() =>
-            keyLockedForZk && hasTrustedDevices ? requestDeviceApproval() : handleAuthorize(true)
-          }
-          loading={loading || deviceApprovalLoading}
-          disabled={
-            organizationsLoading ||
-            noActiveOrganizations ||
-            (activeOrganizations.length > 1 && !selectedOrganizationId)
-          }
-        >
-          {deviceApprovalLoading
-            ? "Requesting approval..."
-            : loading
+        {!unlockVisible && (
+          <Button
+            variant="authorize"
+            fullWidth
+            onClick={() => handleAuthorize(true)}
+            loading={loading}
+            disabled={
+              organizationsLoading ||
+              noActiveOrganizations ||
+              (activeOrganizations.length > 1 && !selectedOrganizationId)
+            }
+          >
+            {loading
               ? branding.getText("authorizing", "Authorizing...")
               : keyLockedForZk
-                ? primaryLockedAction
+                ? "Unlock keys"
                 : branding.getText("authorize", "Continue")}
-        </Button>
-        {keyLockedForZk && hasTrustedDevices && (
-          <Button
-            variant="secondary"
-            fullWidth
-            onClick={() => {
-              cancelDeviceApproval();
-              setRecoveryVisible(true);
-              setError(null);
-            }}
-            disabled={loading || deviceApprovalLoading}
-          >
-            Choose another method
           </Button>
         )}
         <Button

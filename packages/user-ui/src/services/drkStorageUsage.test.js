@@ -21,13 +21,6 @@ function sourceFiles(directory) {
   return files;
 }
 
-function functionBody(source, name) {
-  const start = source.indexOf(`const ${name} = async`);
-  assert.notEqual(start, -1);
-  const nextFunction = source.indexOf("\n  const ", start + 1);
-  return source.slice(start, nextFunction === -1 ? source.length : nextFunction);
-}
-
 test("Auth UI does not persist DRK through drkStorage outside legacy clearing", () => {
   const offenders = [];
   for (const file of sourceFiles(root)) {
@@ -74,24 +67,19 @@ test("session ARK storage holds only the AES-GCM envelope under DarkAuth_session
   assert.match(source, /name: "AES-GCM", iv, additionalData: envelopeAad\(sub, keyId\)/);
 });
 
-test("authorization unlocks keep plaintext ARK in memory and persist only through saveUnlockedArk", () => {
-  const authorizeSource = readFileSync(join(root, "components", "Authorize.tsx"), "utf8");
-  const unlockedArkSource = readFileSync(join(root, "services", "unlockedArk.ts"), "utf8");
-  const recoveryUnlock = functionBody(authorizeSource, "unlockWithRecoveryKey");
-  const trustedDeviceUnlock = functionBody(authorizeSource, "unlockWithTrustedDevice");
-  const deviceApproval = functionBody(authorizeSource, "consumeDeviceApproval");
+test("authorization unlock persists ARK only through the shared unlocked-key service", () => {
+  const authorize = readFileSync(join(root, "components", "Authorize.tsx"), "utf8");
+  const panel = readFileSync(join(root, "components", "KeyUnlockPanel.tsx"), "utf8");
+  const unlock = readFileSync(join(root, "services", "accountUnlock.ts"), "utf8");
+  const unlockedArk = readFileSync(join(root, "services", "unlockedArk.ts"), "utf8");
   const storagePattern = /\b(localStorage|sessionStorage|indexedDB)\b/;
-
-  assert.notEqual(authorizeSource.indexOf("const finishUnlockWithArk"), -1);
-  assert.notEqual(recoveryUnlock.indexOf("finishUnlockWithArk"), -1);
-  assert.notEqual(trustedDeviceUnlock.indexOf("finishUnlockWithArk"), -1);
-  assert.notEqual(deviceApproval.indexOf("finishUnlockWithArk"), -1);
-  assert.doesNotMatch(recoveryUnlock, storagePattern);
-  assert.doesNotMatch(trustedDeviceUnlock, storagePattern);
-  assert.doesNotMatch(deviceApproval, storagePattern);
-  assert.match(unlockedArkSource, /const unlockedArks = new Map/);
-  assert.match(unlockedArkSource, /new Uint8Array\(ark\)/);
-  assert.doesNotMatch(unlockedArkSource, storagePattern);
+  assert.match(authorize, /<KeyUnlockFlow/);
+  assert.match(panel, /await saveUnlockedArk\(sub, ark\)/);
+  assert.match(unlock, /await saveUnlockedArk\(sub, trustedArk\)/);
+  assert.match(unlockedArk, /const unlockedArks = new Map/);
+  assert.match(unlockedArk, /new Uint8Array\(ark\)/);
+  for (const source of [authorize, panel, unlock, unlockedArk])
+    assert.doesNotMatch(source, storagePattern);
 });
 
 test("user UI key flows keep plaintext ARK and CAK out of browser storage APIs", () => {

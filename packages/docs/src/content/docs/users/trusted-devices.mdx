@@ -7,9 +7,13 @@ Trusted devices let you move encrypted account access to a new browser or device
 
 ## Add a device
 
-Start the device approval flow on the new device with **Unlock with Another Device**, then approve it from an existing trusted device in account security. The approving device creates an encrypted envelope that only the requesting device can consume.
+On a browser you control, open **Security → Trusted browsers** and select **Trust this browser**. You need to unlock your keys first. Browser trust applies to that browser profile, even if the same passkey is available on another device.
+
+On the new browser, choose **Approval from another browser** and select **Request approval**. The approving browser creates an encrypted envelope for the requesting browser.
 
 The new device shows a verification code while it waits. On the trusted device, open account security, refresh pending device approvals, and approve only the request with the same code.
+
+After approval, choose **Continue** to unlock this sign-in only. Choose **Trust this browser and continue** only on a private browser you want to keep using for approvals.
 
 Approvals expire. If a request is old or unexpected, deny it and start again from a device you control.
 
@@ -27,7 +31,7 @@ You only need to do this once per sign-in. Other tabs and reloads in that browse
 
 ## Manage devices
 
-Review trusted devices from account security. Revoke devices that are lost, shared, retired, or no longer yours.
+Review trusted devices under **Security → Trusted browsers**. If you lose a device, revoke its trust and end its active sessions under **Where you're signed in**. Ending a session and revoking browser trust are separate actions.
 
 Revoking a trusted device prevents future use of that device envelope. It does not erase data already copied out of a compromised browser or device, so revoke quickly when access is in doubt.
 

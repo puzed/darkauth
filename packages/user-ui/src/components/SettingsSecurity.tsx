@@ -1,4 +1,5 @@
 import {
+  ActionBar,
   Alert,
   AuthenticatorSetup,
   BackupCodes,
@@ -9,11 +10,14 @@ import {
   type ConfirmOptions,
   Copyable,
   DetailList,
+  Dialog,
   EmptyState,
   Field,
   Form,
+  Input,
   ItemList,
   LoadingState,
+  RowMenu,
   Section,
   SectionNav,
   useConfirm,
@@ -31,8 +35,9 @@ import {
   ShieldCheck,
   SlidersHorizontal,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
+import { loadArkFromAvailableLocalUnlocks } from "../services/accountUnlock";
 import api, {
   type ClientConsentResponse,
   type ConnectedIdentityResponse,
@@ -46,15 +51,15 @@ import api, {
 } from "../services/api";
 import cryptoService, { fromBase64Url, toBase64Url } from "../services/crypto";
 import deviceKeyStore from "../services/deviceKeyStore";
+import { trustBrowser } from "../services/trustedBrowser";
 import { defaultUnlockPolicy, type UnlockPolicy } from "../services/unlockPolicy";
 import {
   createPasskeyCredential,
   derivePasskeyPrfWrapKey,
+  evaluatePasskeyPrf,
   getPasskeyPrfResult,
-  passkeyPrfEnabled,
   serializeRegistrationResponse,
 } from "../services/webauthn";
-import { loadArkFromAvailableLocalUnlocks } from "./KeyUnlockPanel";
 import styles from "./SettingsSecurity.module.css";
 import { useUserPortal } from "./UserPortalContext";
 
@@ -123,16 +128,20 @@ function describeUserAgent(userAgent: string | null) {
 export default function SettingsSecurity({
   sessionData,
   previewData,
+  unlockPanel,
 }: {
   sessionData: {
     sub: string;
     email?: string;
+    signInEmail?: string | null;
     keyState?: "locked" | "unlocked" | "setup_required";
   };
   previewData?: SettingsSecurityPreviewData;
+  unlockPanel?: ReactNode;
 }) {
   const [loading, setLoading] = useState(!previewData);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(!!previewData);
   const [status, setStatus] = useState<{
     enabled: boolean;
     verified: boolean;
@@ -154,6 +163,7 @@ export default function SettingsSecurity({
   );
   const [deviceActionLoading, setDeviceActionLoading] = useState<string | null>(null);
   const [trustDeviceLoading, setTrustDeviceLoading] = useState(false);
+  const [currentDevice, setCurrentDevice] = useState<TrustedDeviceResponse | null>(null);
   const [trustedDeviceMessage, setTrustedDeviceMessage] = useState<string | null>(null);
   const [recoveryKeys, setRecoveryKeys] = useState<RecoveryKeyResponse[]>(
     previewData?.recoveryKeys || []
@@ -161,8 +171,12 @@ export default function SettingsSecurity({
   const [recoverySecret, setRecoverySecret] = useState<string | null>(null);
   const [recoverySecretSaved, setRecoverySecretSaved] = useState(false);
   const [recoveryActionLoading, setRecoveryActionLoading] = useState<string | null>(null);
-  const [passkeyActionLoading, setPasskeyActionLoading] = useState(false);
-  const [passkeyRevokeLoading, setPasskeyRevokeLoading] = useState<string | null>(null);
+  const [passkeyActionLoading, setPasskeyActionLoading] = useState<string | null>(null);
+  const [passkeyEditor, setPasskeyEditor] = useState<"create" | WebAuthnCredentialResponse | null>(
+    null
+  );
+  const [passkeyName, setPasskeyName] = useState("");
+  const [passkeyEditorError, setPasskeyEditorError] = useState<string | null>(null);
   const [passkeyMessage, setPasskeyMessage] = useState<string | null>(null);
   const [passkeys, setPasskeys] = useState<WebAuthnCredentialResponse[]>(
     previewData?.passkeys || []
@@ -179,7 +193,6 @@ export default function SettingsSecurity({
   const [passkeyCompatibility, setPasskeyCompatibility] = useState<{
     webauthn: boolean;
     platformAuthenticator: boolean | null;
-    conditionalMediation: boolean | null;
   } | null>(null);
   const confirm = useConfirm();
   const [activeSection, setActiveSection] = useState<SecuritySection>("overview");
@@ -226,15 +239,15 @@ export default function SettingsSecurity({
         activeConsents,
       ] = await Promise.all([
         api.getOtpStatus(),
-        api.getKeybag().catch(() => null),
+        api.getKeybag(),
         api.getTrustedDevices(),
         api.getDeviceApprovals(),
-        api.getRecoveryKeys().catch(() => []),
-        api.getWebAuthnCredentials().catch(() => []),
-        api.getUnlockPolicy().catch(() => defaultUnlockPolicy),
+        api.getRecoveryKeys(),
+        api.getWebAuthnCredentials(),
+        api.getUnlockPolicy(),
         api.getConnectedIdentities().catch(() => []),
         sessionData.email ? api.getFederationRoute(sessionData.email).catch(() => null) : null,
-        api.getSignIns().catch(() => []),
+        api.getSignIns(),
         api.getConsents().catch(() => []),
       ]);
       setStatus(s);
@@ -248,6 +261,7 @@ export default function SettingsSecurity({
       setEnterpriseSsoRoute(ssoRoute);
       setSignIns(activeSignIns);
       setConsents(activeConsents);
+      setLoaded(true);
       setProvisioningUri(null);
       setSecret(null);
     } catch (e) {
@@ -283,33 +297,37 @@ export default function SettingsSecurity({
   }, [loading, previewData, trustedDevices]);
 
   useEffect(() => {
-    const credentialApi = window.PublicKeyCredential as
-      | (typeof PublicKeyCredential & {
-          isConditionalMediationAvailable?: () => Promise<boolean>;
-        })
-      | undefined;
+    if (previewData) return;
+    let cancelled = false;
+    const devicesWithHandle = trustedDevices.filter(
+      (device) => !device.revoked_at && device.key_handle
+    );
+    void Promise.all(
+      devicesWithHandle.map((device) =>
+        deviceKeyStore.getKey(device.key_handle || "").catch(() => null)
+      )
+    ).then((keys) => {
+      if (!cancelled) setCurrentDevice(devicesWithHandle[keys.findIndex(Boolean)] || null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewData, trustedDevices]);
+
+  useEffect(() => {
+    const credentialApi = window.PublicKeyCredential;
     const webauthn =
       typeof credentialApi !== "undefined" && typeof navigator.credentials?.create === "function";
     if (!webauthn) {
-      setPasskeyCompatibility({
-        webauthn: false,
-        platformAuthenticator: null,
-        conditionalMediation: null,
-      });
+      setPasskeyCompatibility({ webauthn: false, platformAuthenticator: null });
       return;
     }
-    Promise.all([
-      credentialApi.isUserVerifyingPlatformAuthenticatorAvailable?.().catch(() => false) ??
-        Promise.resolve(false),
-      credentialApi.isConditionalMediationAvailable?.().catch(() => false) ??
-        Promise.resolve(false),
-    ]).then(([platformAuthenticator, conditionalMediation]) => {
-      setPasskeyCompatibility({
-        webauthn: true,
-        platformAuthenticator,
-        conditionalMediation,
-      });
-    });
+    const platformCheck = credentialApi.isUserVerifyingPlatformAuthenticatorAvailable?.();
+    void (platformCheck ?? Promise.resolve(false))
+      .catch(() => false)
+      .then((platformAuthenticator) =>
+        setPasskeyCompatibility({ webauthn, platformAuthenticator })
+      );
   }, []);
 
   const doSetupVerify = async () => {
@@ -341,7 +359,20 @@ export default function SettingsSecurity({
     try {
       setError(null);
       await api.revokeKeyEnvelope(envelopeId);
-      setKeybag(await api.getKeybag());
+      setKeybag(
+        (keys) =>
+          keys && {
+            ...keys,
+            envelopes: keys.envelopes.filter((envelope) => envelope.envelope_id !== envelopeId),
+          }
+      );
+      setPasskeys((credentials) =>
+        credentials.map((credential) =>
+          credential.prf_envelope_id === envelopeId
+            ? { ...credential, can_unlock: false, prf_envelope_id: null }
+            : credential
+        )
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to revoke key");
     }
@@ -387,123 +418,181 @@ export default function SettingsSecurity({
 
   const getUnlockedArk = async () => loadArkFromAvailableLocalUnlocks(sessionData.sub);
 
-  const registerPasskey = async () => {
-    let ark: Uint8Array | null = null;
-    let prfResult: Uint8Array | null = null;
-    let wrapKey: Uint8Array | null = null;
+  const openPasskeyEditor = (editor: "create" | WebAuthnCredentialResponse) => {
+    setPasskeyEditor(editor);
+    setPasskeyName(editor === "create" ? "" : editor.label || "Passkey");
+    setPasskeyEditorError(null);
+    setPasskeyMessage(null);
+  };
+
+  const enablePasskeyUnlock = async (
+    passkey: WebAuthnCredentialResponse,
+    ark: Uint8Array,
+    prfResult: Uint8Array,
+    prfSalt: string
+  ) => {
+    const keyId = await getOrCreateAccountKeyId();
+    const envelopeId = `env_${crypto.randomUUID()}`;
+    const wrappingAlg = "WebAuthn-PRF-HKDF-SHA256+A256GCM/v2";
+    const credentialId = passkey.credential_id;
+    const aad = cryptoService.envelopeAad({
+      sub: sessionData.sub,
+      keyId,
+      envelopeId,
+      type: "passkey_prf",
+      wrappingAlg,
+    });
+    const wrapKey = await derivePasskeyPrfWrapKey({
+      prfResult,
+      sub: sessionData.sub,
+      credentialId,
+    });
     let wrappedKey: Uint8Array | null = null;
     try {
-      setPasskeyActionLoading(true);
-      setPasskeyMessage(null);
-      setError(null);
-      const start = await api.webAuthnRegisterStart();
-      const credential = await createPasskeyCredential(start.public_key);
-      const finish = await api.webAuthnRegisterFinish({
-        challengeId: start.challenge_id,
-        response: serializeRegistrationResponse(credential),
-        label: "Passkey",
+      wrappedKey = await cryptoService.wrapKeyMaterial(ark, wrapKey, aad);
+      const envelope = await api.createPasskeyPrfEnvelope({
+        credentialId,
+        keyId,
+        envelopeId,
+        label: passkey.label,
+        wrappingAlg,
+        wrappedKey: toBase64Url(wrappedKey),
+        aad: toBase64Url(aad),
+        prfSalt,
+        prfResultConfirmed: true,
+        metadata: { version: "v2" },
       });
-      prfResult = getPasskeyPrfResult(credential);
-      const credentialId = finish.credential.credential_id;
-      if (
-        finish.credential.prf_supported &&
-        passkeyPrfEnabled(credential) &&
-        prfResult &&
-        unlockPolicy.allowPasskeyPrfEnvelope
-      ) {
+      setPasskeys((credentials) =>
+        credentials.map((credential) =>
+          credential.credential_id === credentialId
+            ? {
+                ...credential,
+                prf_supported: true,
+                can_unlock: true,
+                prf_envelope_id: envelope.envelope_id,
+              }
+            : credential
+        )
+      );
+      setKeybag((keys) => keys && { ...keys, envelopes: [...keys.envelopes, envelope] });
+    } finally {
+      cryptoService.clearSensitiveData(wrapKey);
+      if (wrappedKey) cryptoService.clearSensitiveData(wrappedKey);
+    }
+  };
+
+  const registerPasskey = async (label: string) => {
+    const start = await api.webAuthnRegisterStart();
+    const credential = await createPasskeyCredential(start.public_key);
+    const { credential: passkey } = await api.webAuthnRegisterFinish({
+      challengeId: start.challenge_id,
+      response: serializeRegistrationResponse(credential),
+      label,
+    });
+    setPasskeys((credentials) => [...credentials, passkey]);
+    setPasskeyEditor(null);
+    setPasskeyMessage("Passkey added for sign-in.");
+    const prfResult = getPasskeyPrfResult(credential);
+    let ark: Uint8Array | null = null;
+    try {
+      const extensions = start.public_key.extensions as
+        | { prf?: { eval?: { first?: string } } }
+        | undefined;
+      const prfSalt = extensions?.prf?.eval?.first;
+      if (unlockPolicy.allowPasskeyPrfEnvelope && passkey.prf_supported && prfResult && prfSalt) {
         ark = await getUnlockedArk();
         if (ark) {
-          const keyId = await getOrCreateAccountKeyId();
-          const envelopeId = `env_${crypto.randomUUID()}`;
-          const wrappingAlg = "WebAuthn-PRF-HKDF-SHA256+A256GCM/v2";
-          const aad = cryptoService.envelopeAad({
-            sub: sessionData.sub,
-            keyId,
-            envelopeId,
-            type: "passkey_prf",
-            wrappingAlg,
-          });
-          wrapKey = await derivePasskeyPrfWrapKey({
-            prfResult,
-            sub: sessionData.sub,
-            credentialId,
-          });
-          wrappedKey = await cryptoService.wrapKeyMaterial(ark, wrapKey, aad);
-          const prfSalt = start.public_key.extensions
-            ? String(
-                (
-                  start.public_key.extensions as {
-                    prf?: { eval?: { first?: string } };
-                  }
-                ).prf?.eval?.first || ""
-              )
-            : "";
-          if (!prfSalt) {
-            throw new Error("Passkey PRF setup did not include a server salt.");
-          }
-          await api.createPasskeyPrfEnvelope({
-            credentialId,
-            keyId,
-            envelopeId,
-            label: "Passkey",
-            wrappingAlg,
-            wrappedKey: toBase64Url(wrappedKey),
-            aad: toBase64Url(aad),
-            prfSalt,
-            prfResultConfirmed: true,
-            metadata: { version: "v2" },
-          });
-          setPasskeyMessage("Passkey registered for sign-in and encryption unlock.");
-        } else {
-          setPasskeyMessage(
-            "Passkey registered for sign-in. Unlock this browser to add key unlock."
-          );
+          await enablePasskeyUnlock(passkey, ark, prfResult, prfSalt);
+          setPasskeyMessage("Passkey added for sign-in and encrypted app unlock.");
         }
-      } else if (!unlockPolicy.allowPasskeyPrfEnvelope && prfResult) {
-        setPasskeyMessage(
-          "Passkey registered for sign-in. Your organization disabled passkey encryption unlock."
-        );
-      } else {
-        setPasskeyMessage(
-          "Passkey registered for sign-in. This authenticator did not return PRF unlock material."
-        );
       }
-      const [keysAfterRegister, passkeysAfterRegister] = await Promise.all([
-        api.getKeybag().catch(() => null),
-        api.getWebAuthnCredentials().catch(() => []),
-      ]);
-      setKeybag(keysAfterRegister);
-      setPasskeys(passkeysAfterRegister);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to register passkey");
-    } finally {
-      const arraysToClear = [ark, prfResult, wrapKey, wrappedKey].filter(
-        (value): value is Uint8Array => value instanceof Uint8Array
+    } catch {
+      setPasskeyMessage(
+        "Passkey added for sign-in. Use Set up unlock to try encrypted access again."
       );
-      if (arraysToClear.length > 0) {
-        cryptoService.clearSensitiveData(...arraysToClear);
+    } finally {
+      if (ark) cryptoService.clearSensitiveData(ark);
+      if (prfResult) cryptoService.clearSensitiveData(prfResult);
+    }
+  };
+
+  const savePasskey = async () => {
+    const label = passkeyName.trim();
+    if (!passkeyEditor || !label || passkeyActionLoading) return;
+    setPasskeyActionLoading("save");
+    setPasskeyEditorError(null);
+    setError(null);
+    try {
+      if (passkeyEditor === "create") {
+        await registerPasskey(label);
+      } else {
+        const renamed = await api.renameWebAuthnCredential(passkeyEditor.credential_id, label);
+        setPasskeys((credentials) =>
+          credentials.map((credential) =>
+            credential.credential_id === renamed.credential_id ? renamed : credential
+          )
+        );
+        setPasskeyEditor(null);
+        setPasskeyMessage("Passkey renamed.");
       }
-      setPasskeyActionLoading(false);
+    } catch (e) {
+      setPasskeyEditorError(e instanceof Error ? e.message : "Failed to save passkey");
+    } finally {
+      setPasskeyActionLoading(null);
+    }
+  };
+
+  const upgradePasskey = async (passkey: WebAuthnCredentialResponse) => {
+    let ark: Uint8Array | null = null;
+    let prfResult: Uint8Array | null = null;
+    try {
+      setPasskeyActionLoading(`upgrade:${passkey.credential_id}`);
+      setPasskeyMessage(null);
+      setError(null);
+      ark = await getUnlockedArk();
+      if (!ark) throw new Error("Unlock encrypted app access before setting up this passkey.");
+      const evaluated = await evaluatePasskeyPrf(passkey.credential_id);
+      prfResult = evaluated.prfResult;
+      if (!prfResult) {
+        setPasskeyMessage(
+          "This passkey can sign you in. It couldn’t unlock encrypted apps with this browser or authenticator."
+        );
+        return;
+      }
+      await enablePasskeyUnlock(passkey, ark, prfResult, evaluated.prfSalt);
+      setPasskeyMessage("This passkey can now unlock encrypted apps.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to set up passkey unlock");
+    } finally {
+      if (ark) cryptoService.clearSensitiveData(ark);
+      if (prfResult) cryptoService.clearSensitiveData(prfResult);
+      setPasskeyActionLoading(null);
     }
   };
 
   const revokePasskey = async (credentialId: string) => {
     try {
-      setPasskeyRevokeLoading(credentialId);
+      setPasskeyActionLoading(`revoke:${credentialId}`);
       setPasskeyMessage(null);
       setError(null);
-      await api.revokeWebAuthnCredential(credentialId);
-      const [keysAfterRevoke, passkeysAfterRevoke] = await Promise.all([
-        api.getKeybag().catch(() => null),
-        api.getWebAuthnCredentials().catch(() => []),
-      ]);
-      setKeybag(keysAfterRevoke);
-      setPasskeys(passkeysAfterRevoke);
-      setPasskeyMessage("Passkey revoked.");
+      const revoked = await api.revokeWebAuthnCredential(credentialId);
+      setPasskeys((credentials) =>
+        credentials.filter((credential) => credential.credential_id !== credentialId)
+      );
+      setKeybag(
+        (keys) =>
+          keys && {
+            ...keys,
+            envelopes: keys.envelopes.filter(
+              (envelope) => envelope.envelope_id !== revoked.prf_envelope_id
+            ),
+          }
+      );
+      setPasskeyMessage("Passkey removed.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to revoke passkey");
+      setError(e instanceof Error ? e.message : "Failed to remove passkey");
     } finally {
-      setPasskeyRevokeLoading(null);
+      setPasskeyActionLoading(null);
     }
   };
 
@@ -607,8 +696,6 @@ export default function SettingsSecurity({
       return;
     }
     let ark: Uint8Array | null = null;
-    let wrappedKey: Uint8Array | null = null;
-    let handle: string | null = null;
     try {
       setTrustDeviceLoading(true);
       setError(null);
@@ -617,35 +704,7 @@ export default function SettingsSecurity({
       if (!ark) {
         throw new Error("Unlock this browser before trusting this device.");
       }
-      const keyId = await getOrCreateAccountKeyId();
-      const localKey = await deviceKeyStore.createKeyHandle(sessionData.sub);
-      handle = localKey.handle;
-      const envelopeId = `env_${crypto.randomUUID()}`;
-      const wrappingAlg = "DarkAuth-DeviceLocal-AESGCM/v2";
-      const aad = cryptoService.envelopeAad({
-        sub: sessionData.sub,
-        keyId,
-        envelopeId,
-        type: "trusted_device",
-        wrappingAlg,
-      });
-      wrappedKey = await cryptoService.wrapKeyMaterialWithAesKey(ark, localKey.key, aad);
-      await api.createKeyEnvelope({
-        envelopeId,
-        keyId,
-        type: "trusted_device",
-        label: "This browser",
-        wrappingAlg,
-        wrappedKey: toBase64Url(wrappedKey),
-        aad: toBase64Url(aad),
-        metadata: { version: "v2", key_handle: handle },
-      });
-      await api.createTrustedDevice({
-        label: "This browser",
-        publicKeyJwk: localKey.approvalPublicJwk,
-        keyHandle: handle,
-        envelopeId,
-      });
+      await trustBrowser(sessionData.sub, ark);
       const [keysAfterTrust, devicesAfterTrust] = await Promise.all([
         api.getKeybag(),
         api.getTrustedDevices(),
@@ -654,17 +713,9 @@ export default function SettingsSecurity({
       setTrustedDevices(devicesAfterTrust);
       setTrustedDeviceMessage("This browser is trusted for encrypted key approvals.");
     } catch (e) {
-      if (handle) {
-        await deviceKeyStore.deleteKey(handle).catch(() => {});
-      }
       setError(e instanceof Error ? e.message : "Failed to trust this device");
     } finally {
-      const arraysToClear = [ark, wrappedKey].filter(
-        (value): value is Uint8Array => value instanceof Uint8Array
-      );
-      if (arraysToClear.length > 0) {
-        cryptoService.clearSensitiveData(...arraysToClear);
-      }
+      if (ark) cryptoService.clearSensitiveData(ark);
       setTrustDeviceLoading(false);
     }
   };
@@ -689,10 +740,9 @@ export default function SettingsSecurity({
       setError("This approval request is missing the new device public key.");
       return;
     }
-    const approvingDevice = trustedDevices.find(
-      (device) => !device.revoked_at && (device.public_jwk || device.public_key_jwk)?.kty === "EC"
-    );
-    if (!approvingDevice) {
+    const approvingDevice = currentDevice;
+    const publicKey = approvingDevice?.public_jwk || approvingDevice?.public_key_jwk;
+    if (!approvingDevice || publicKey?.kty !== "EC") {
       setError("No trusted browser with approval proof support is available.");
       return;
     }
@@ -766,9 +816,16 @@ export default function SettingsSecurity({
   const unlockPasskeys = activePasskeys.filter((passkey) => passkey.can_unlock);
   const recoveryEnvelopes = activeEnvelopes.filter((envelope) => envelope.type === "recovery");
   const activeRecoveryKeys = recoveryKeys.filter((key) => !key.revoked_at);
+  const recoveryCount = activeRecoveryKeys.length || recoveryEnvelopes.length;
   const passwordEnvelopeCount = activeEnvelopes.filter(
     (envelope) => envelope.type === "password"
   ).length;
+  const unlockMethodCount = [
+    unlockPolicy.allowPasswordEnvelope && passwordEnvelopeCount,
+    unlockPolicy.allowPasskeyPrfEnvelope && unlockPasskeys.length,
+    unlockPolicy.allowTrustedDeviceApproval && activeTrustedDevices.length,
+    unlockPolicy.allowRecoveryKey && recoveryCount,
+  ].filter(Boolean).length;
   const connectedIdentityCount = connectedIdentities.length;
   const pendingApprovals = deviceApprovals.filter((approval) => {
     const status = approval.status || "pending";
@@ -785,22 +842,25 @@ export default function SettingsSecurity({
     id: SecuritySection;
     label: string;
     detail: string;
-    state: string;
+    state?: string;
     tone: "success" | "warning" | "neutral";
     Icon: LucideIcon;
   }> = [
     {
       id: "signin",
       label: "Sign-in",
-      detail: "Password, SSO, and connected identities",
-      state: connectedIdentityCount || enterpriseSsoRoute ? "Configured" : "Password",
-      tone: "success",
+      detail: [
+        "Password settings",
+        activePasskeys.length === 1 ? "1 passkey" : `${activePasskeys.length} passkeys`,
+        ...(enterpriseSsoRoute || connectedIdentityCount ? ["Enterprise SSO"] : []),
+      ].join(" · "),
+      tone: "neutral",
       Icon: LockKeyhole,
     },
     {
       id: "sessions",
       label: "Where you're signed in",
-      detail: "Browsers signed in to this account",
+      detail: "See where this account is signed in and end sessions",
       state: `${signIns.length} active`,
       tone: "neutral",
       Icon: MonitorSmartphone,
@@ -824,25 +884,47 @@ export default function SettingsSecurity({
     {
       id: "unlock",
       label: "Encrypted app access",
-      detail: "Control how this browser unlocks zero-knowledge app keys",
-      state: sessionData.keyState === "unlocked" ? "Ready" : "Locked",
+      detail:
+        unlockMethodCount === 1
+          ? "1 unlock method configured"
+          : `${unlockMethodCount} unlock methods configured`,
+      state:
+        sessionData.keyState === "unlocked"
+          ? "Unlocked here"
+          : sessionData.keyState === "setup_required"
+            ? "Setup needed"
+            : "Locked here",
       tone: sessionData.keyState === "unlocked" ? "success" : "warning",
       Icon: KeyRound,
     },
     {
       id: "devices",
       label: "Trusted browsers",
-      detail: "Approve encrypted access on a new browser",
-      state: activeTrustedDevices.length ? `${activeTrustedDevices.length} trusted` : "Not set",
-      tone: activeTrustedDevices.length ? "success" : "warning",
+      detail: currentDevice
+        ? "This browser is trusted"
+        : "Browsers that can approve encrypted access",
+      state: !unlockPolicy.allowTrustedDeviceApproval
+        ? "Disabled by policy"
+        : activeTrustedDevices.length
+          ? `${activeTrustedDevices.length} trusted`
+          : "Not set",
+      tone: !unlockPolicy.allowTrustedDeviceApproval
+        ? "neutral"
+        : activeTrustedDevices.length
+          ? "success"
+          : "warning",
       Icon: Laptop,
     },
     {
       id: "recovery",
       label: "Recovery",
       detail: "Recover encrypted access when other methods are unavailable",
-      state: activeRecoveryKeys.length || recoveryEnvelopes.length ? "Ready" : "Not set",
-      tone: activeRecoveryKeys.length || recoveryEnvelopes.length ? "success" : "warning",
+      state: !unlockPolicy.allowRecoveryKey
+        ? "Disabled by policy"
+        : recoveryCount
+          ? "Ready"
+          : "Not set",
+      tone: !unlockPolicy.allowRecoveryKey ? "neutral" : recoveryCount ? "success" : "warning",
       Icon: LifeBuoy,
     },
     {
@@ -872,7 +954,7 @@ export default function SettingsSecurity({
       description: row.detail,
       action: (
         <div className={styles.actions}>
-          <Badge tone={row.tone}>{row.state}</Badge>
+          {row.state && <Badge tone={row.tone}>{row.state}</Badge>}
           <Button
             variant="secondary"
             size="compact"
@@ -886,6 +968,18 @@ export default function SettingsSecurity({
     }));
 
   if (loading) return <LoadingState label="Loading security settings" />;
+  if (!loaded) {
+    return (
+      <Section title="Security settings are unavailable">
+        <Alert tone="danger">{error}</Alert>
+        <div>
+          <Button variant="secondary" onClick={reload}>
+            Try again
+          </Button>
+        </div>
+      </Section>
+    );
+  }
 
   const renderSection = () => {
     switch (activeSection) {
@@ -900,10 +994,27 @@ export default function SettingsSecurity({
                 {
                   key: "password",
                   title: "Password sign-in",
-                  description: sessionData.email
-                    ? `Enabled for ${sessionData.email}.`
-                    : "Available when this account has a DarkAuth email identity.",
+                  description:
+                    sessionData.signInEmail || sessionData.email
+                      ? `Use ${sessionData.signInEmail || sessionData.email} when signing in with a password.`
+                      : "Set a password for your DarkAuth account.",
                   action: managePassword,
+                },
+                {
+                  key: "passkeys",
+                  title: "Passkeys",
+                  description: activePasskeys.length
+                    ? `${activePasskeys.length} available for sign-in`
+                    : "Add a passkey for fingerprint, face or security key sign-in.",
+                  action: (
+                    <Button
+                      variant="secondary"
+                      size="compact"
+                      onClick={() => setActiveSection("passkeys")}
+                    >
+                      Manage passkeys
+                    </Button>
+                  ),
                 },
                 {
                   key: "sso",
@@ -947,11 +1058,21 @@ export default function SettingsSecurity({
         return (
           <Section
             title="Where you're signed in"
-            description="Signing out a browser ends its session and locks its encrypted app access."
+            description="Signing out ends a browser’s session and locks encrypted access for that session. Browser trust remains active until you revoke it under Trusted browsers."
             actions={
               <Button
                 variant="secondary"
-                onClick={() => revokeSignIn(null)}
+                onClick={() =>
+                  confirmThen(
+                    {
+                      title: "Sign out all other browsers?",
+                      description:
+                        "This ends their sessions. Those browsers will need to sign in again.",
+                      confirmLabel: "Sign out all others",
+                    },
+                    () => revokeSignIn(null)
+                  )
+                }
                 loading={accessActionLoading === "others"}
                 disabled={!!accessActionLoading || !signIns.some((signIn) => !signIn.current)}
               >
@@ -972,7 +1093,17 @@ export default function SettingsSecurity({
                     <Button
                       variant="secondary"
                       size="compact"
-                      onClick={() => revokeSignIn(signIn.id)}
+                      onClick={() =>
+                        confirmThen(
+                          {
+                            title: `Sign out ${describeUserAgent(signIn.user_agent)}?`,
+                            description:
+                              "This ends the browser’s session. It will need to sign in again.",
+                            confirmLabel: "Sign out",
+                          },
+                          () => revokeSignIn(signIn.id)
+                        )
+                      }
                       loading={accessActionLoading === signIn.id}
                       disabled={!!accessActionLoading}
                     >
@@ -1032,51 +1163,104 @@ export default function SettingsSecurity({
         return (
           <Section
             title="Passkeys"
-            description="Sign in with your fingerprint, face or a security key. A passkey that supports passkey unlock can open encrypted apps too."
+            description="Use a fingerprint, face or security key to sign in. Compatible passkeys can also unlock encrypted apps."
             actions={
               <Button
-                onClick={registerPasskey}
-                loading={passkeyActionLoading}
-                disabled={!passkeyCompatibility?.webauthn}
+                onClick={() => openPasskeyEditor("create")}
+                disabled={!!passkeyActionLoading || !passkeyCompatibility?.webauthn}
               >
-                {passkeyActionLoading ? "Creating..." : "Create passkey"}
+                Create passkey
               </Button>
             }
           >
             {passkeyMessage && <Alert>{passkeyMessage}</Alert>}
             {activePasskeys.length > 0 ? (
               <ItemList
-                items={activePasskeys.map((passkey) => ({
-                  key: passkey.credential_id,
-                  icon: <Fingerprint />,
-                  title: passkey.label || "Passkey",
-                  description: [
-                    passkey.can_unlock
-                      ? "Signs you in and unlocks encrypted apps"
-                      : "Signs you in only",
-                    `Last used ${formatDate(passkey.last_used_at)}`,
-                    `Added ${formatDate(passkey.created_at)}`,
-                  ].join(" · "),
-                  action: (
-                    <Button
-                      variant="secondary"
-                      size="compact"
-                      loading={passkeyRevokeLoading === passkey.credential_id}
-                      onClick={() =>
-                        confirmThen(
-                          {
-                            title: `Remove ${passkey.label || "this passkey"}?`,
-                            description: "You can no longer sign in with it.",
-                            confirmLabel: "Remove passkey",
-                          },
-                          () => revokePasskey(passkey.credential_id)
-                        )
-                      }
-                    >
-                      Remove
-                    </Button>
-                  ),
-                }))}
+                items={activePasskeys.map((passkey) => {
+                  const label = passkey.label || "Passkey";
+                  const canSetUpUnlock =
+                    !passkey.can_unlock &&
+                    unlockPolicy.allowPasskeyPrfEnvelope &&
+                    passkeyCompatibility?.webauthn;
+                  return {
+                    key: passkey.credential_id,
+                    icon: <Fingerprint />,
+                    title: label,
+                    description: [
+                      passkey.can_unlock
+                        ? unlockPolicy.allowPasskeyPrfEnvelope
+                          ? "Signs you in and unlocks encrypted apps"
+                          : "Signs you in · Unlock disabled by policy"
+                        : "Signs you in only",
+                      passkey.backup_state
+                        ? "Backed up by your passkey provider"
+                        : passkey.backup_eligible
+                          ? "Eligible to sync"
+                          : passkey.backup_eligible === false
+                            ? "Device-bound"
+                            : null,
+                      passkey.created_at && `Added ${formatDate(passkey.created_at)}`,
+                      passkey.last_used_at
+                        ? `Last used ${formatDate(passkey.last_used_at)}`
+                        : "Never used",
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                    action: (
+                      <div className={styles.actions}>
+                        {canSetUpUnlock &&
+                          (sessionData.keyState === "unlocked" ? (
+                            <Button
+                              variant="secondary"
+                              size="compact"
+                              disabled={!!passkeyActionLoading}
+                              loading={passkeyActionLoading === `upgrade:${passkey.credential_id}`}
+                              onClick={() => upgradePasskey(passkey)}
+                              aria-label={`Set up unlock with ${label}`}
+                            >
+                              Set up unlock
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="secondary"
+                              size="compact"
+                              onClick={() => setActiveSection("unlock")}
+                            >
+                              Unlock this browser first
+                            </Button>
+                          ))}
+                        <RowMenu
+                          label={`Actions for ${label}`}
+                          items={[
+                            {
+                              key: "rename",
+                              label: "Rename",
+                              disabled: !!passkeyActionLoading,
+                              onSelect: () => openPasskeyEditor(passkey),
+                            },
+                            {
+                              key: "remove",
+                              label: "Remove",
+                              danger: true,
+                              disabled: !!passkeyActionLoading,
+                              onSelect: () =>
+                                confirmThen(
+                                  {
+                                    title: `Remove ${label}?`,
+                                    description: passkey.can_unlock
+                                      ? "This passkey will stop working for sign-in and encrypted app unlock. Keep another unlock or recovery method."
+                                      : "This passkey will stop working for sign-in.",
+                                    confirmLabel: "Remove passkey",
+                                  },
+                                  () => revokePasskey(passkey.credential_id)
+                                ),
+                            },
+                          ]}
+                        />
+                      </div>
+                    ),
+                  };
+                })}
               />
             ) : (
               <EmptyState title="No passkeys yet" />
@@ -1092,11 +1276,11 @@ export default function SettingsSecurity({
                   : "Use a security key or another device."}
               </p>
               <p>
-                Unlock support is confirmed when you create the passkey. Without it, use your
-                password, a recovery key or a trusted browser to open encrypted apps.
+                Set up unlock checks whether your passkey and browser can unlock encrypted apps. You
+                can also use an available password, recovery key or trusted browser.
               </p>
               {!unlockPolicy.allowPasskeyPrfEnvelope && (
-                <p>Your organization allows passkey sign-in but not passkey unlock.</p>
+                <p>Your organization disabled passkey unlock. Passkey sign-in is available.</p>
               )}
             </details>
           </Section>
@@ -1107,6 +1291,7 @@ export default function SettingsSecurity({
             title="Encrypted App Access"
             description="You can be signed in while encrypted app access is still locked. Set up more than one way to unlock it."
           >
+            {unlockPanel}
             {unlockPolicy.managed && (
               <Alert>
                 Your organization manages allowed unlock methods. Password{" "}
@@ -1121,26 +1306,45 @@ export default function SettingsSecurity({
                 {
                   key: "password",
                   title: "Password unlock",
-                  description: passwordEnvelopeCount
-                    ? "Your password can unlock encrypted app access."
-                    : "Your password cannot unlock encrypted app access yet.",
+                  description: !unlockPolicy.allowPasswordEnvelope
+                    ? "Disabled by your organization."
+                    : passwordEnvelopeCount
+                      ? "Your password can unlock encrypted app access."
+                      : "Password unlock is not set up.",
                   action: managePassword,
                 },
                 ...(
                   [
-                    ["passkeys", "Passkey unlock", unlockPasskeys.length, "passkey"],
-                    ["devices", "Trusted browsers", activeTrustedDevices.length, "browser"],
+                    [
+                      "passkeys",
+                      "Passkey unlock",
+                      unlockPasskeys.length,
+                      "passkey",
+                      unlockPolicy.allowPasskeyPrfEnvelope,
+                    ],
+                    [
+                      "devices",
+                      "Trusted browsers",
+                      activeTrustedDevices.length,
+                      "browser",
+                      unlockPolicy.allowTrustedDeviceApproval,
+                    ],
                     [
                       "recovery",
                       "Recovery keys",
-                      activeRecoveryKeys.length || recoveryEnvelopes.length,
+                      recoveryCount,
                       "recovery key",
+                      unlockPolicy.allowRecoveryKey,
                     ],
                   ] as const
-                ).map(([section, title, count, noun]) => ({
+                ).map(([section, title, count, noun, allowed]) => ({
                   key: section,
                   title,
-                  description: count ? `${count} ${noun}${count === 1 ? "" : "s"}` : "Not set up",
+                  description: !allowed
+                    ? "Disabled by your organization."
+                    : count
+                      ? `${count} ${noun}${count === 1 ? "" : "s"}`
+                      : "Not set up",
                   action: (
                     <Button
                       variant="secondary"
@@ -1162,11 +1366,20 @@ export default function SettingsSecurity({
             title="Recovery Key"
             description="A recovery key opens your encrypted apps if you lose every other way in. Keep it somewhere safe."
             actions={
-              <Button onClick={createRecoveryKey} loading={recoveryActionLoading === "create"}>
+              <Button
+                onClick={createRecoveryKey}
+                loading={recoveryActionLoading === "create"}
+                disabled={!unlockPolicy.allowRecoveryKey || sessionData.keyState !== "unlocked"}
+              >
                 {activeRecoveryKeys.length > 0 ? "Rotate recovery key" : "Create recovery key"}
               </Button>
             }
           >
+            {!unlockPolicy.allowRecoveryKey ? (
+              <Alert tone="warning">Your organization turned off recovery keys.</Alert>
+            ) : sessionData.keyState !== "unlocked" ? (
+              <Alert>Unlock encrypted app access before creating a recovery key.</Alert>
+            ) : null}
             {recoverySecret && (
               <Alert tone="warning" title="Save this recovery key now. It will not be shown again.">
                 <div className={styles.stack}>
@@ -1232,17 +1445,22 @@ export default function SettingsSecurity({
           <>
             <Section
               title="Trusted Browsers"
-              description="A trusted browser can approve encrypted app access for a new one."
+              description="Trusted browsers can unlock encrypted apps and approve new browsers. Revoking trust leaves that browser signed in. To end its session, use Where you’re signed in."
               actions={
-                <Button
-                  onClick={trustCurrentDevice}
-                  loading={trustDeviceLoading}
-                  disabled={
-                    sessionData.keyState !== "unlocked" || !unlockPolicy.allowTrustedDeviceApproval
-                  }
-                >
-                  {trustDeviceLoading ? "Trusting..." : "Trust this browser"}
-                </Button>
+                currentDevice ? (
+                  <Badge tone="success">This browser is trusted</Badge>
+                ) : (
+                  <Button
+                    onClick={trustCurrentDevice}
+                    loading={trustDeviceLoading}
+                    disabled={
+                      sessionData.keyState !== "unlocked" ||
+                      !unlockPolicy.allowTrustedDeviceApproval
+                    }
+                  >
+                    Trust this browser
+                  </Button>
+                )
               }
             >
               {!unlockPolicy.allowTrustedDeviceApproval ? (
@@ -1256,8 +1474,18 @@ export default function SettingsSecurity({
                   items={activeTrustedDevices.map((device) => ({
                     key: device.device_id,
                     icon: <Laptop />,
-                    title: device.label || "Trusted browser",
-                    description: `Last used ${formatDate(device.last_used_at)} · Added ${formatDate(device.created_at)}`,
+                    title:
+                      device.device_id === currentDevice?.device_id
+                        ? "This browser"
+                        : device.label && device.label !== "This browser"
+                          ? device.label
+                          : "Trusted browser",
+                    description: [
+                      `Added ${formatDate(device.created_at)}`,
+                      `Last used ${formatDate(device.last_used_at)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
                     action: (
                       <Button
                         variant="secondary"
@@ -1266,8 +1494,9 @@ export default function SettingsSecurity({
                         onClick={() =>
                           confirmThen(
                             {
-                              title: `Stop trusting ${device.label || "this browser"}?`,
-                              description: "It can no longer approve encrypted app access.",
+                              title: `Stop trusting ${device.label === "This browser" ? "this browser" : device.label || "this browser"}?`,
+                              description:
+                                "This browser loses trusted unlock and approval. Use Where you’re signed in to also end its current session.",
                               confirmLabel: "Revoke browser",
                             },
                             () => revokeTrustedDevice(device.device_id)
@@ -1316,6 +1545,7 @@ export default function SettingsSecurity({
                           size="compact"
                           onClick={() => approveApproval(approval)}
                           loading={deviceActionLoading === approval.request_id}
+                          disabled={!currentDevice || sessionData.keyState !== "unlocked"}
                         >
                           Approve
                         </Button>
@@ -1407,7 +1637,9 @@ export default function SettingsSecurity({
                           {
                             title: `Revoke ${envelope.label || envelope.type}?`,
                             description:
-                              "This way of unlocking stops working. If it is your last one, you lose access to your encrypted data.",
+                              envelope.type === "passkey_prf"
+                                ? "This passkey will still sign you in. To use it for encrypted app access again, set up unlock in Passkeys."
+                                : "This way of unlocking stops working. If it is your last one, you lose access to your encrypted data.",
                             confirmLabel: "Revoke record",
                           },
                           () => revokeEnvelope(envelope.envelope_id)
@@ -1426,14 +1658,17 @@ export default function SettingsSecurity({
         );
       default:
         return (
-          <Section title="Security overview">
+          <Section
+            title="Security overview"
+            description="Review how you sign in, where you’re signed in, and how you can access encrypted apps."
+          >
             {needsAction.length > 0 && (
               <>
                 <h3 className={styles.heading}>Worth setting up</h3>
                 <ItemList items={overviewItems(needsAction)} />
               </>
             )}
-            {needsAction.length > 0 && <h3 className={styles.heading}>Everything else</h3>}
+            {needsAction.length > 0 && <h3 className={styles.heading}>Account protections</h3>}
             <ItemList items={overviewItems(upToDate)} />
           </Section>
         );
@@ -1462,6 +1697,51 @@ export default function SettingsSecurity({
       >
         {renderSection()}
       </SectionNav>
+      <Dialog
+        open={passkeyEditor !== null}
+        onOpenChange={(open) => {
+          if (!open && !passkeyActionLoading) setPasskeyEditor(null);
+        }}
+        title={passkeyEditor === "create" ? "Create passkey" : "Rename passkey"}
+      >
+        <Form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void savePasskey();
+          }}
+        >
+          <Field
+            label="Passkey name"
+            hint="Choose a name that helps you recognize it, such as Work laptop."
+            error={passkeyEditorError}
+            required
+          >
+            <Input
+              value={passkeyName}
+              onChange={(event) => setPasskeyName(event.target.value)}
+              autoComplete="off"
+              maxLength={128}
+              disabled={!!passkeyActionLoading}
+            />
+          </Field>
+          <ActionBar>
+            <Button
+              variant="secondary"
+              onClick={() => setPasskeyEditor(null)}
+              disabled={!!passkeyActionLoading}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={!passkeyName.trim()}
+              loading={passkeyActionLoading === "save"}
+            >
+              {passkeyEditor === "create" ? "Create passkey" : "Save name"}
+            </Button>
+          </ActionBar>
+        </Form>
+      </Dialog>
     </>
   );
 }

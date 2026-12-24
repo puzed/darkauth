@@ -7,15 +7,19 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(here, "SettingsSecurity.tsx"), "utf8");
 const settingsViewSource = readFileSync(resolve(here, "SettingsSecurityView.tsx"), "utf8");
-const unlockSource = readFileSync(resolve(here, "KeyUnlockPanel.tsx"), "utf8");
+const unlockSource = ["KeyUnlockPanel.tsx", "../services/accountUnlock.ts"]
+  .map((path) => readFileSync(resolve(here, path), "utf8"))
+  .join("\n");
+const trustSource = readFileSync(resolve(here, "../services/trustedBrowser.ts"), "utf8");
 const apiSource = readFileSync(resolve(here, "../services/api.ts"), "utf8");
 
 test("Settings security manages trusted devices and approval requests", () => {
   assert.notEqual(source.indexOf("Trusted Browsers"), -1);
   assert.notEqual(source.indexOf("Pending Device Approvals"), -1);
-  assert.notEqual(source.indexOf("deviceKeyStore.createKeyHandle"), -1);
-  assert.notEqual(source.indexOf("cryptoService.wrapKeyMaterialWithAesKey"), -1);
-  assert.notEqual(source.indexOf("keyHandle: handle"), -1);
+  assert.notEqual(source.indexOf("trustBrowser(sessionData.sub, ark)"), -1);
+  assert.notEqual(trustSource.indexOf("deviceKeyStore.createKeyHandle"), -1);
+  assert.notEqual(trustSource.indexOf("cryptoService.wrapKeyMaterialWithAesKey"), -1);
+  assert.notEqual(trustSource.indexOf("keyHandle: handle"), -1);
   assert.notEqual(source.indexOf("envelopeId"), -1);
   assert.notEqual(source.indexOf("api.getTrustedDevices"), -1);
   assert.notEqual(source.indexOf("api.revokeTrustedDevice"), -1);
@@ -41,6 +45,16 @@ test("Settings security distinguishes passkey authentication from PRF unlock", (
   assert.notEqual(source.indexOf("api.webAuthnRegisterStart"), -1);
   assert.notEqual(source.indexOf("api.createPasskeyPrfEnvelope"), -1);
   assert.equal(source.indexOf("Passkey setup unavailable"), -1);
+});
+
+test("Settings security names and upgrades existing passkeys", () => {
+  assert.match(source, /label="Passkey name"/);
+  assert.match(source, /api\.renameWebAuthnCredential\(passkeyEditor\.credential_id, label\)/);
+  assert.match(source, /evaluatePasskeyPrf\(passkey\.credential_id\)/);
+  assert.match(source, /enablePasskeyUnlock\(passkey, ark, prfResult, evaluated\.prfSalt\)/);
+  assert.match(source, /passkey\.backup_eligible/);
+  assert.match(source, /passkey\.created_at/);
+  assert.match(source, /passkey\.last_used_at/);
 });
 
 test("Settings security creates high entropy recovery key envelopes", () => {
@@ -71,7 +85,7 @@ test("dashboard and settings expose password unlock for locked key state", () =>
 });
 
 test("key-locked dashboard and settings can request another-browser approval", () => {
-  assert.notEqual(unlockSource.indexOf("Unlock with Another Device"), -1);
+  assert.notEqual(unlockSource.indexOf("Approval from another browser"), -1);
   assert.notEqual(unlockSource.indexOf("api.createDeviceApproval"), -1);
   assert.notEqual(unlockSource.indexOf("api.consumeDeviceApproval"), -1);
   assert.notEqual(unlockSource.indexOf("cryptoService.decryptDeviceApprovalJWE"), -1);
@@ -112,13 +126,15 @@ test("Settings security applies enterprise unlock policy controls", () => {
   assert.notEqual(source.indexOf("unlockPolicy.allowTrustedDeviceApproval"), -1);
   assert.notEqual(source.indexOf("Your organization manages allowed unlock methods"), -1);
   assert.notEqual(unlockSource.indexOf("getUnlockPolicy"), -1);
-  assert.notEqual(unlockSource.indexOf("Password encryption unlock is disabled"), -1);
-  assert.notEqual(unlockSource.indexOf("Trusted-browser approval is disabled"), -1);
+  assert.notEqual(unlockSource.indexOf('isUnlockMethodAllowed(policy, "password")'), -1);
+  assert.notEqual(unlockSource.indexOf('isUnlockMethodAllowed(policy, "trusted_device")'), -1);
 });
 
 test("Security lists sign-ins and app approvals with revoke actions", () => {
   assert.notEqual(source.indexOf("Where you're signed in"), -1);
   assert.notEqual(source.indexOf("Sign out all others"), -1);
+  assert.match(source, /Browser trust remains active until you revoke it/);
+  assert.match(source, /Revoking trust leaves that browser signed in/);
   assert.notEqual(source.indexOf("This browser"), -1);
   assert.notEqual(source.indexOf("describeUserAgent(signIn.user_agent)"), -1);
   assert.notEqual(source.indexOf("App approvals"), -1);

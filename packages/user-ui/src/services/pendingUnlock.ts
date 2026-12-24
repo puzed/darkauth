@@ -1,4 +1,4 @@
-import { unlockArkWithExportKey } from "../components/KeyUnlockPanel";
+import { unlockArkWithExportKey } from "./accountUnlock";
 import apiService from "./api";
 import cryptoService, { toBase64Url } from "./crypto";
 import { logger } from "./logger";

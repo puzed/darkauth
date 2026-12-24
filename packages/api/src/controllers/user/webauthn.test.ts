@@ -14,7 +14,7 @@ import {
   sessions,
   users,
 } from "../../db/schema.ts";
-import { createAccountKey } from "../../models/keybag.ts";
+import { createAccountKey, listKeyEnvelopes } from "../../models/keybag.ts";
 import {
   createPasskeyPrfEnvelope,
   createWebAuthnChallenge,
@@ -23,6 +23,7 @@ import {
 import { setSetting } from "../../services/settings.ts";
 import type { Context } from "../../types.ts";
 import { toBase64Url } from "../../utils/crypto.ts";
+import { deleteKeyEnvelope } from "./keybag.ts";
 import {
   getWebAuthnCredentials,
   postPasskeyPrfEnvelope,
@@ -34,6 +35,7 @@ import {
   postWebAuthnRegisterFinish,
   postWebAuthnRegisterStart,
 } from "./webauthn.ts";
+import { patchWebAuthnCredential } from "./webauthnRename.ts";
 
 function createLogger() {
   return {
@@ -46,7 +48,10 @@ function createLogger() {
   };
 }
 
+let testPort = 4000;
+
 async function createContext() {
+  testPort++;
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "darkauth-webauthn-controller-test-"));
   const { db, close } = await createPglite(directory);
   const context = {
@@ -89,7 +94,7 @@ function createRequest(options: {
   request.method = options.method ?? "POST";
   request.url = options.url ?? "/";
   request.headers = {
-    host: "auth.example.com",
+    host: `auth.example.com:${testPort}`,
     ...(options.sessionId
       ? { cookie: `__Host-DarkAuth-User=${encodeURIComponent(options.sessionId)}` }
       : {}),
@@ -680,6 +685,145 @@ test("webauthn credentials endpoint lists and revokes passkeys", async () => {
     assert.deepEqual(
       afterRevokeBody.credentials.map((credential) => credential.credential_id).sort(),
       ["credential-auth-only"]
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
+test("passkey renaming updates only active credentials owned by the signed-in user", async () => {
+  const { context, cleanup } = await createContext();
+  try {
+    const sessionId = await createUserSession(context, "rename-owner");
+    const otherSessionId = await createUserSession(context, "rename-other");
+    const credentialId = "rename-credential";
+    await createWebAuthnCredential(context, {
+      credentialId,
+      sub: "rename-owner",
+      publicKey: Buffer.from("rename-public-key"),
+      label: "Original",
+    });
+
+    const rename = async (userSessionId: string, label: string) => {
+      const response = createResponse();
+      await patchWebAuthnCredential(
+        context,
+        createRequest({
+          method: "PATCH",
+          url: `/webauthn/credentials/${credentialId}`,
+          sessionId: userSessionId,
+          body: { label },
+        }),
+        response,
+        credentialId
+      );
+      return response;
+    };
+
+    await assert.rejects(rename(otherSessionId, "Unowned"), { statusCode: 404 });
+    await assert.rejects(rename(sessionId, "   "), { statusCode: 400 });
+    await assert.rejects(rename(sessionId, "a".repeat(129)), { statusCode: 400 });
+
+    const renamed = await rename(sessionId, "  Work laptop  ");
+    assert.equal(renamed.statusCode, 200);
+    assert.equal(
+      (renamed.json as { credential: { label: string } }).credential.label,
+      "Work laptop"
+    );
+
+    const list = createResponse();
+    await getWebAuthnCredentials(context, createRequest({ method: "GET", sessionId }), list);
+    assert.equal(
+      (list.json as { credentials: Array<{ label: string }> }).credentials[0]?.label,
+      "Work laptop"
+    );
+
+    await postWebAuthnCredentialRevoke(
+      context,
+      createRequest({ sessionId }),
+      createResponse(),
+      credentialId
+    );
+    await assert.rejects(rename(sessionId, "Revoked"), { statusCode: 404 });
+  } finally {
+    await cleanup();
+  }
+});
+
+test("revoking an individual PRF envelope keeps sign-in and allows one replacement", async () => {
+  const { context, cleanup } = await createContext();
+  try {
+    const sub = "passkey-reset";
+    const keyId = "ark_passkey_reset";
+    const credentialId = "reset-passkey";
+    const sessionId = await createUserSession(context, sub);
+    await createAccountKey(context, { keyId, sub });
+    await createWebAuthnCredential(context, {
+      credentialId,
+      sub,
+      publicKey: Buffer.from("public-key"),
+      prfSupported: true,
+    });
+
+    const enroll = (envelopeId: string) =>
+      createPasskeyPrfEnvelope(context, {
+        credentialId,
+        sub,
+        keyId,
+        envelopeId,
+        wrappingAlg: "WebAuthn-PRF-HKDF-SHA256+A256GCM/v2",
+        wrappedKey: Buffer.from("wrapped-key"),
+        aad: Buffer.from("additional-data"),
+        prfSalt: Buffer.from(envelopeId.padEnd(32, "_")),
+        prfResultConfirmed: true,
+      });
+    const original = await enroll("env_original");
+    const list = async () => {
+      const response = createResponse();
+      await getWebAuthnCredentials(
+        context,
+        createRequest({ method: "GET", url: "/webauthn/credentials", sessionId }),
+        response
+      );
+      const { credentials } = response.json as {
+        credentials: Array<{
+          credential_id: string;
+          can_unlock: boolean;
+          prf_supported: boolean;
+          prf_envelope_id: string | null;
+        }>;
+      };
+      assert.equal(credentials.length, 1);
+      return credentials[0];
+    };
+    assert.equal((await list())?.can_unlock, true);
+
+    await deleteKeyEnvelope(
+      context,
+      createRequest({ method: "DELETE", sessionId }),
+      createResponse(),
+      original.envelopeId
+    );
+    const afterRevoke = await list();
+    assert.equal(afterRevoke?.credential_id, credentialId);
+    assert.equal(afterRevoke?.prf_supported, true);
+    assert.equal(afterRevoke?.can_unlock, false);
+    assert.equal(afterRevoke?.prf_envelope_id, null);
+
+    const replacements = await Promise.allSettled([enroll("env_retry_a"), enroll("env_retry_b")]);
+    const winner = replacements.find((result) => result.status === "fulfilled");
+    const loser = replacements.find((result) => result.status === "rejected");
+    assert.ok(winner);
+    assert.ok(loser);
+    assert.equal(loser.reason.statusCode, 409);
+
+    const afterEnrollment = await list();
+    assert.equal(afterEnrollment?.can_unlock, true);
+    assert.equal(afterEnrollment?.prf_envelope_id, winner.value.envelopeId);
+    const envelopes = await listKeyEnvelopes(context, sub, { type: "passkey_prf" });
+    assert.deepEqual(
+      envelopes.map((envelope) => envelope.envelopeId),
+      [winner.value.envelopeId]
     );
   } finally {
     await cleanup();
