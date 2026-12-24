@@ -1,11 +1,13 @@
-import { Alert, Button, EmptyState, Identity, LoadingState, RadioCards } from "@DarkAuth/ui";
+import { Alert, Button, EmptyState, LoadingState, RadioCards } from "@DarkAuth/ui";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import apiService, { type UserOrganization } from "../services/api";
 import AuthFrame from "./AuthFrame";
+import SignedInAs from "./SignedInAs";
 
 interface SwitchOrgProps {
   sessionData: { sub: string; name?: string; email?: string; organizationId?: string };
+  onLogout: () => void;
   onOrganizationChanged?: (organization: {
     organizationId: string;
     organizationSlug?: string;
@@ -32,7 +34,11 @@ function getRedirectTarget(
   );
 }
 
-export default function SwitchOrg({ sessionData, onOrganizationChanged }: SwitchOrgProps) {
+export default function SwitchOrg({
+  sessionData,
+  onLogout,
+  onOrganizationChanged,
+}: SwitchOrgProps) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const returnTo = searchParams.get("return_to");
@@ -117,11 +123,7 @@ export default function SwitchOrg({ sessionData, onOrganizationChanged }: Switch
       title="Switch organization"
       description="Choose the active organization connected apps should use for this session."
     >
-      <Identity
-        label="Signed in as"
-        name={sessionData.name || sessionData.email || "Account"}
-        detail={sessionData.name ? sessionData.email : undefined}
-      />
+      <SignedInAs sessionData={sessionData} onLogout={onLogout} />
       {loading ? (
         <LoadingState label="Loading organizations" />
       ) : activeOrganizations.length === 0 ? (

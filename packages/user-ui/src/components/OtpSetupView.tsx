@@ -2,6 +2,7 @@ import { Page, PageHeader, Section } from "@DarkAuth/ui";
 import { useLocation } from "react-router";
 import AuthFrame from "./AuthFrame";
 import OtpFlow from "./OtpFlow";
+import SignedInAs from "./SignedInAs";
 import UserLayout from "./UserLayout";
 
 const title = "Set up Two-Factor Authentication";
@@ -27,6 +28,7 @@ export default function OtpSetupView({
           appName ? `${appName} requires two-factor authentication. ${description}` : description
         }
       >
+        <SignedInAs sessionData={sessionData} onLogout={onLogout} />
         <OtpFlow />
       </AuthFrame>
     );

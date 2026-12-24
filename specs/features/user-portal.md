@@ -5,6 +5,7 @@
 - The user portal is the first-party account surface on the user origin. It is separate from the admin portal and uses the user session cohort.
 - The shell exposes Apps, Security, and Profile, plus the current organization and organization switcher.
 - A valid user session is refreshed while active. Logout clears the user session and supports the OIDC logout continuation when present.
+- Every signed-in screen offers Sign out, including OTP setup, OTP verification, authorization, and organization switching. Signing out during an authorization request returns to sign-in with that request intact.
 - Partial sessions route users through required password reset, email verification, OTP, or key-unlock work before protected actions continue.
 
 ## Apps and authorization

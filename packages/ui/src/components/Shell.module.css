@@ -80,6 +80,11 @@
   overflow-wrap: anywhere;
 }
 
+.identityAction {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
 .authHeading h1 {
   margin: 0;
   font-size: var(--da-font-xl);

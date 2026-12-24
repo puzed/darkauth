@@ -22,7 +22,6 @@ export function holdPendingUnlock(sub: string, exportKey: Uint8Array): void {
   clearPendingUnlock();
   pending = { sub, exportKey: new Uint8Array(exportKey) };
 }
-
 export function holdPendingPasskeyUnlock(sub: string, credentialId: string): void {
   clearPendingUnlock();
   pending = { sub, credentialId };
