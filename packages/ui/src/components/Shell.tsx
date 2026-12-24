@@ -98,10 +98,12 @@ export function Identity({
   label,
   name,
   detail,
+  action,
 }: {
   label?: string;
   name: string;
   detail?: string;
+  action?: ReactNode;
 }) {
   return (
     <div className={styles.identity}>
@@ -113,6 +115,7 @@ export function Identity({
         <span>{name}</span>
         {detail && <span className={styles.accountDetail}>{detail}</span>}
       </div>
+      {action && <div className={styles.identityAction}>{action}</div>}
     </div>
   );
 }

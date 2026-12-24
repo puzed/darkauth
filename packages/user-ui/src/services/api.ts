@@ -823,9 +823,11 @@ class ApiService {
     return data.descriptions || {};
   }
 
-  async logout(): Promise<void> {
+  async logout(requestId?: string | null): Promise<void> {
     await this.request("/logout", {
       method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(requestId ? { request_id: requestId } : {}).toString(),
     });
     this.clearLegacyTokens();
   }

@@ -5,8 +5,15 @@ import api from "../services/api";
 import { afterOtpPath, otpSetupPath } from "../services/otpNavigation";
 import { completePendingUnlock } from "../services/pendingUnlock";
 import AuthFrame from "./AuthFrame";
+import SignedInAs from "./SignedInAs";
 
-export default function OtpVerifyView() {
+export default function OtpVerifyView({
+  sessionData,
+  onLogout,
+}: {
+  sessionData: { name?: string; email?: string };
+  onLogout: () => void;
+}) {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [useBackup, setUseBackup] = useState(false);
@@ -65,6 +72,7 @@ export default function OtpVerifyView() {
 
   return (
     <AuthFrame title="Two-Factor Verification">
+      <SignedInAs sessionData={sessionData} onLogout={onLogout} />
       <Form ref={formRef} onSubmit={handleSubmit}>
         <SegmentedControl
           label="Verification method"

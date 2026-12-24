@@ -10,6 +10,11 @@ export function holdPendingUnlock(sub: string, exportKey: Uint8Array): void {
   pending = { sub, exportKey: new Uint8Array(exportKey) };
 }
 
+export function clearPendingUnlock(): void {
+  if (pending) cryptoService.clearSensitiveData(pending.exportKey);
+  pending = null;
+}
+
 export async function completePendingUnlock(): Promise<void> {
   const current = pending;
   pending = null;
