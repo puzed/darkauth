@@ -1121,7 +1121,6 @@ class ApiService {
     authorizationRequestId?: string;
     clientId: string;
     stateHash: string;
-    verificationCodeHash: string;
   }): Promise<DeviceApprovalResponse> {
     const data = await this.request<
       | { approval?: DeviceApprovalResponse; request?: DeviceApprovalResponse }
@@ -1133,7 +1132,6 @@ class ApiService {
         authorization_request_id: request.authorizationRequestId,
         client_id: request.clientId,
         state_hash: request.stateHash,
-        verification_code_hash: request.verificationCodeHash,
       }),
     });
     const wrapped = data as { approval?: DeviceApprovalResponse; request?: DeviceApprovalResponse };

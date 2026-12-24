@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import { eq } from 'drizzle-orm'
 import { initOtp, verifyOtpSetup } from '@DarkAuth/api/src/models/otp.ts'
@@ -160,8 +161,14 @@ test.describe('Virtual authenticators', () => {
         await trusted.getByRole('button', { name: 'Trust this browser', exact: true }).click()
         await expect(trusted.getByText('This browser is trusted', { exact: true })).toBeVisible()
         await page.reload()
+        const created = page.waitForResponse(response =>
+          response.url().endsWith('/crypto/device-approvals') && response.request().method() === 'POST'
+        )
         await page.getByRole('button', { name: 'Request approval' }).click()
+        const { approval } = await (await created).json()
         const code = await page.getByText(/^\d{6}$/).innerText({ timeout: 5000 })
+        expect(approval.verification_code).toBe(code)
+        expect(approval.verification_code_hash).toBe(createHash('sha256').update(code).digest('base64url'))
         await trusted.getByRole('button', { name: 'Refresh approvals' }).click()
         await expect(trusted.getByText('Code ' + code, { exact: true })).toBeVisible()
         await trusted.getByRole('button', { name: 'Approve', exact: true }).click()

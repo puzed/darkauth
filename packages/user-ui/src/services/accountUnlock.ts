@@ -312,18 +312,17 @@ export async function requestBrowserApproval(sub: string, context?: ApprovalCont
   if (context && !context.clientId) throw new Error("Missing client id for browser approval.");
   const keyPair = await cryptoService.generateECDHKeyPair();
   const publicJwk = await cryptoService.exportPublicKeyJWK(keyPair.publicKey);
-  const value = crypto.getRandomValues(new Uint32Array(1))[0];
-  const code = String(value % 1000000).padStart(6, "0");
   const approval = await api.createDeviceApproval({
     newDevicePublicJwk: publicJwk,
     authorizationRequestId: context?.authorizationRequestId,
     clientId: context?.clientId ?? "user-ui",
     stateHash: await sha256Base64Url(context?.state ?? `key-unlock:${sub}:${crypto.randomUUID()}`),
-    verificationCodeHash: await sha256Base64Url(code),
   });
+  const code = approval.verification_code;
+  if (!code || !/^\d{6}$/.test(code)) throw new Error("Missing or invalid browser approval code.");
   return {
     requestId: approval.request_id,
-    code: approval.verification_code || code,
+    code,
     privateKey: keyPair.privateKey,
     proof: await sha256Base64Url(JSON.stringify(publicJwk)),
   };
