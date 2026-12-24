@@ -1,6 +1,7 @@
 import { fromBase64Url, toBase64Url } from "./crypto";
 import { logger } from "./logger";
 import { normalizeUnlockPolicy, type UnlockPolicy } from "./unlockPolicy";
+import type { AuthenticationPublicKeyOptions } from "./webauthn";
 
 export interface ApiError {
   error: string;
@@ -296,20 +297,18 @@ export interface WebAuthnRegisterStartResponse {
 
 export interface WebAuthnLoginStartResponse {
   challenge_id: string;
-  public_key: Omit<PublicKeyCredentialRequestOptions, "challenge" | "allowCredentials"> & {
-    challenge: string;
-    allowCredentials?: Array<Omit<PublicKeyCredentialDescriptor, "id"> & { id: string }>;
-  };
+  public_key: AuthenticationPublicKeyOptions;
 }
 
 export interface WebAuthnLoginFinishResponse {
   sub: string;
-  key_state?: "locked" | "unlocked" | "setup_required";
+  key_state?: "locked";
   credential: WebAuthnCredentialResponse;
-  unlock?: {
-    prf_salt: string;
-    envelope: KeyEnvelopeResponse;
-  } | null;
+}
+
+export interface WebAuthnPrfStartResponse extends WebAuthnLoginStartResponse {
+  prf_salt: string;
+  envelope: KeyEnvelopeResponse | null;
 }
 
 export interface ConnectedIdentityResponse {
@@ -1306,14 +1305,34 @@ class ApiService {
   async webAuthnLoginFinish(request: {
     challengeId: string;
     response: unknown;
-    prfResultConfirmed?: boolean;
   }): Promise<WebAuthnLoginFinishResponse> {
     return this.request<WebAuthnLoginFinishResponse>("/webauthn/login/finish", {
       method: "POST",
       body: JSON.stringify({
         challenge_id: request.challengeId,
         response: request.response,
-        prf_result_confirmed: request.prfResultConfirmed,
+      }),
+    });
+  }
+
+  async webAuthnPrfStart(credentialId: string): Promise<WebAuthnPrfStartResponse> {
+    return this.request<WebAuthnPrfStartResponse>("/webauthn/prf/start", {
+      method: "POST",
+      body: JSON.stringify({ credential_id: credentialId }),
+    });
+  }
+
+  async webAuthnPrfFinish(request: {
+    challengeId: string;
+    response: unknown;
+    unlockConfirmed: boolean;
+  }): Promise<void> {
+    await this.request("/webauthn/prf/finish", {
+      method: "POST",
+      body: JSON.stringify({
+        challenge_id: request.challengeId,
+        response: request.response,
+        unlock_confirmed: request.unlockConfirmed,
       }),
     });
   }

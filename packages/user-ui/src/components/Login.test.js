@@ -12,7 +12,8 @@ test("Login exposes passkey sign-in through WebAuthn APIs", () => {
   assert.notEqual(source.indexOf("Sign in with passkey"), -1);
   assert.notEqual(source.indexOf("apiService.webAuthnLoginStart"), -1);
   assert.notEqual(source.indexOf("serializeAuthenticationResponse"), -1);
-  assert.notEqual(source.indexOf("derivePasskeyPrfWrapKey"), -1);
+  assert.notEqual(source.indexOf("unlockPasskeyArk"), -1);
+  assert.notEqual(source.indexOf("holdPendingPasskeyUnlock"), -1);
   assert.notEqual(source.indexOf("saveUnlockedArk"), -1);
 });
 

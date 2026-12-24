@@ -251,7 +251,6 @@ async function createPasskeyPrfEnvelope(input: {
 async function passkeyLogin(input: {
   servers: TestServers
   credentialId: string
-  prfResultConfirmed?: boolean
 }): Promise<{ session: Session; body: { key_state: string; unlock: unknown } }> {
   const start = await fetch(`${input.servers.userUrl}/api/user/webauthn/login/start`, {
     method: 'POST',
@@ -259,20 +258,18 @@ async function passkeyLogin(input: {
   })
   await expectOk(start)
   const startJson = await start.json() as { challenge_id: string; public_key: JsonRecord }
-  expect((startJson.public_key.extensions as JsonRecord).prf).toBeTruthy()
+  expect(startJson.public_key.allowCredentials).toEqual([])
+  expect(startJson.public_key.extensions).toBeUndefined()
   const finish = await fetch(`${input.servers.userUrl}/api/user/webauthn/login/finish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: input.servers.userUrl },
     body: JSON.stringify({
       challenge_id: startJson.challenge_id,
-      prf_result_confirmed: input.prfResultConfirmed,
       response: {
         id: input.credentialId,
         rawId: input.credentialId,
         response: { clientDataJSON: 'client', authenticatorData: 'auth', signature: 'signature' },
-        clientExtensionResults: input.prfResultConfirmed
-          ? { prf: { results: { first: toBase64Url(Buffer.from('confirmed-prf-result')) } } }
-          : {},
+        clientExtensionResults: {},
         type: 'public-key',
       },
     })
@@ -717,15 +714,38 @@ test.describe('API - user key management unlock journeys', () => {
   })
 
   test('PRF passkey login unlocks a ZK authorization', async () => {
-    const login = await passkeyLogin({
-      servers,
-      credentialId: prfCredentialId,
-      prfResultConfirmed: true,
+    const login = await passkeyLogin({ servers, credentialId: prfCredentialId })
+    expect(login.body.key_state).toBe('locked')
+    const start = await fetch(`${servers.userUrl}/api/user/webauthn/prf/start`, {
+      method: 'POST',
+      headers: userHeaders(servers, login.session),
+      body: JSON.stringify({ credential_id: prfCredentialId }),
     })
-    expect(login.body.key_state).toBe('unlocked')
-    expect(login.body.unlock).toEqual(expect.objectContaining({
-      envelope: expect.objectContaining({ envelope_id: `env_${prfCredentialId}` }),
-    }))
+    await expectOk(start)
+    const started = await start.json() as {
+      challenge_id: string
+      envelope: { envelope_id: string }
+      public_key: { allowCredentials: Array<{ id: string }> }
+    }
+    expect(started.envelope.envelope_id).toBe(`env_${prfCredentialId}`)
+    expect(started.public_key.allowCredentials.map(({ id }) => id)).toEqual([prfCredentialId])
+    const finish = await fetch(`${servers.userUrl}/api/user/webauthn/prf/finish`, {
+      method: 'POST',
+      headers: userHeaders(servers, login.session),
+      body: JSON.stringify({
+        challenge_id: started.challenge_id,
+        unlock_confirmed: true,
+        response: {
+          id: prfCredentialId,
+          rawId: prfCredentialId,
+          response: { clientDataJSON: 'client', authenticatorData: 'auth', signature: 'signature' },
+          clientExtensionResults: {},
+          type: 'public-key',
+        },
+      }),
+    })
+    await expectOk(finish)
+    expect(finish.headers.get('set-cookie')).toBeNull()
 
     const auth = await beginAuthorization({ servers, session: login.session, clientId, redirectUri })
     const finalized = await finalizeAuthorization({
