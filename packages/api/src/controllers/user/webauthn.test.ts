@@ -10,6 +10,7 @@ import {
   organizationMembers,
   organizations,
   otpConfigs,
+  scimUsers,
   sessions,
   users,
 } from "../../db/schema.ts";
@@ -19,6 +20,7 @@ import {
   createWebAuthnChallenge,
   createWebAuthnCredential,
 } from "../../models/webauthn.ts";
+import { setSetting } from "../../services/settings.ts";
 import type { Context } from "../../types.ts";
 import { toBase64Url } from "../../utils/crypto.ts";
 import {
@@ -27,6 +29,8 @@ import {
   postWebAuthnCredentialRevoke,
   postWebAuthnLoginFinish,
   postWebAuthnLoginStart,
+  postWebAuthnPrfFinish,
+  postWebAuthnPrfStart,
   postWebAuthnRegisterFinish,
   postWebAuthnRegisterStart,
 } from "./webauthn.ts";
@@ -132,7 +136,7 @@ function createResponse(): ServerResponse & {
   };
 }
 
-test("webauthn start endpoints return bounded public key options with PRF detection hints", async () => {
+test("discoverable login does not disclose credential identifiers or PRF salts", async () => {
   const { context, cleanup } = await createContext();
   try {
     const sessionId = await createUserSession(context, "user-a");
@@ -192,16 +196,14 @@ test("webauthn start endpoints return bounded public key options with PRF detect
       public_key: {
         rpId: string;
         allowCredentials: unknown[];
-        extensions: { prf: { eval: { first: string }; evalByCredential: Record<string, unknown> } };
+        extensions?: unknown;
       };
     };
     assert.equal(loginResponse.statusCode, 200);
     assert.equal(loginBody.public_key.rpId, "auth.example.com");
     assert.deepEqual(loginBody.public_key.allowCredentials, []);
-    assert.match(loginBody.public_key.extensions.prf.eval.first, /^[A-Za-z0-9_-]+$/);
-    assert.deepEqual(Object.keys(loginBody.public_key.extensions.prf.evalByCredential), [
-      "credential-prf-login",
-    ]);
+    assert.equal(loginBody.public_key.extensions, undefined);
+    assert.doesNotMatch(loginResponse.body, /credential-prf-login/);
   } finally {
     await cleanup();
   }
@@ -338,12 +340,24 @@ test("webauthn login finish creates a key-locked user session", async () => {
     const session = await context.db.query.sessions.findFirst();
     assert.equal((session?.data as { otpRequired?: boolean } | undefined)?.otpRequired, true);
     assert.equal((session?.data as { otpVerified?: boolean } | undefined)?.otpVerified, false);
+    await assert.rejects(
+      postWebAuthnPrfStart(
+        context,
+        createRequest({
+          url: "/webauthn/prf/start",
+          sessionId: session?.id,
+          body: { credential_id: "credential-auth-only" },
+        }),
+        createResponse()
+      ),
+      /OTP verification required/
+    );
   } finally {
     await cleanup();
   }
 });
 
-test("webauthn login finish returns PRF unlock envelope when confirmed", async () => {
+test("PRF uses a scoped assertion and preserves the signed-in session", async () => {
   const { context, cleanup } = await createContext();
   try {
     await context.db.insert(users).values({
@@ -394,7 +408,6 @@ test("webauthn login finish returns PRF unlock envelope when confirmed", async (
         url: "/webauthn/login/finish",
         body: {
           challenge_id: challenge.challengeId,
-          prf_result_confirmed: true,
           response: {
             id: "credential-prf-login",
             rawId: "credential-prf-login",
@@ -418,11 +431,118 @@ test("webauthn login finish returns PRF unlock envelope when confirmed", async (
     };
     assert.equal(response.statusCode, 200);
     assert.equal(body.sub, "user-a");
-    assert.equal(body.key_state, "unlocked");
+    assert.equal(body.key_state, "locked");
     assert.equal(body.credential.can_unlock, true);
-    assert.equal(body.unlock?.envelope.envelope_id, "env_prf_login");
-    assert.equal(body.unlock?.envelope.wrapped_key, toBase64Url(Buffer.from("wrapped-key")));
-    assert.equal(body.unlock?.prf_salt, toBase64Url(Buffer.from("login-prf-salt-32-byte-value!!")));
+    assert.equal(body.unlock, null);
+    const session = await context.db.query.sessions.findFirst();
+    assert.ok(session);
+    const startRequest = {
+      url: "/webauthn/prf/start",
+      body: { credential_id: "credential-prf-login" },
+    };
+    await assert.rejects(
+      postWebAuthnPrfStart(context, createRequest(startRequest), createResponse()),
+      /No session cookie/
+    );
+
+    const prfStartResponse = createResponse();
+    await postWebAuthnPrfStart(
+      context,
+      createRequest({ ...startRequest, sessionId: session.id }),
+      prfStartResponse
+    );
+    const prfStart = prfStartResponse.json as {
+      challenge_id: string;
+      prf_salt: string;
+      envelope: { envelope_id: string; wrapped_key: string };
+      public_key: {
+        allowCredentials: Array<{ id: string }>;
+        extensions: { prf: { eval: { first: string } } };
+      };
+    };
+    assert.deepEqual(
+      prfStart.public_key.allowCredentials.map(({ id }) => id),
+      ["credential-prf-login"]
+    );
+    assert.equal(prfStart.envelope.envelope_id, "env_prf_login");
+    assert.equal(prfStart.envelope.wrapped_key, toBase64Url(Buffer.from("wrapped-key")));
+    assert.equal(prfStart.prf_salt, toBase64Url(Buffer.from("login-prf-salt-32-byte-value!!")));
+    assert.deepEqual(prfStart.public_key.extensions.prf, { eval: { first: prfStart.prf_salt } });
+    const prfFinishRequest = {
+      url: "/webauthn/prf/finish",
+      sessionId: session.id,
+      body: {
+        challenge_id: prfStart.challenge_id,
+        unlock_confirmed: true,
+        response: {
+          id: "credential-prf-login",
+          rawId: "credential-prf-login",
+          response: { clientDataJSON: "abc", authenticatorData: "def", signature: "sig" },
+          clientExtensionResults: {},
+          type: "public-key",
+        },
+      },
+    };
+    const otherSessionId = "another-session-for-user-a";
+    await context.db.insert(sessions).values({
+      id: otherSessionId,
+      cohort: "user",
+      userSub: "user-a",
+      expiresAt: new Date(Date.now() + 60_000),
+      data: { sub: "user-a", otpVerified: true, keyState: "locked" },
+    });
+    await assert.rejects(
+      postWebAuthnPrfFinish(
+        context,
+        createRequest({ ...prfFinishRequest, sessionId: otherSessionId }),
+        createResponse()
+      ),
+      /Invalid WebAuthn challenge/
+    );
+    const wrongCredential = {
+      ...prfFinishRequest,
+      body: {
+        ...prfFinishRequest.body,
+        response: { ...prfFinishRequest.body.response, id: "another-credential" },
+      },
+    };
+    await assert.rejects(
+      postWebAuthnPrfFinish(context, createRequest(wrongCredential), createResponse()),
+      /Invalid WebAuthn challenge/
+    );
+    await context.db.insert(scimUsers).values({
+      userSub: "user-a",
+      userName: "user-a@example.com",
+      active: true,
+    });
+    await setSetting(context, "users.scim.allow_passkey_prf_envelopes", false);
+    await assert.rejects(
+      postWebAuthnPrfStart(
+        context,
+        createRequest({ ...startRequest, sessionId: session.id }),
+        createResponse()
+      ),
+      /Passkey PRF key envelopes are disabled/
+    );
+    await assert.rejects(
+      postWebAuthnPrfFinish(context, createRequest(prfFinishRequest), createResponse()),
+      /Passkey PRF key envelopes are disabled/
+    );
+    await setSetting(context, "users.scim.allow_passkey_prf_envelopes", true);
+    const prfFinishResponse = createResponse();
+    await postWebAuthnPrfFinish(context, createRequest(prfFinishRequest), prfFinishResponse);
+    assert.deepEqual(prfFinishResponse.json, { key_state: "unlocked" });
+    assert.equal(prfFinishResponse.getHeader("set-cookie"), undefined);
+    const updatedSession = (await context.db.query.sessions.findMany()).find(
+      (candidate) => candidate.id === session.id
+    );
+    assert.ok(updatedSession);
+    assert.equal(updatedSession.id, session.id);
+    assert.equal((updatedSession.data as { keyState?: string }).keyState, "unlocked");
+    await assert.rejects(
+      postWebAuthnPrfFinish(context, createRequest(prfFinishRequest), createResponse()),
+      /WebAuthn challenge not found/
+    );
   } finally {
     await cleanup();
   }

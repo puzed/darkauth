@@ -235,10 +235,7 @@ test("Authorize unlock-method picker exposes every expected visible browser flow
   assert.notEqual(pickerBlock.indexOf('name="unlock_method"'), -1);
   assert.notEqual(source.indexOf("Unlock encrypted app access"), -1);
   assert.notEqual(pickerBlock.indexOf("Paste your recovery key"), -1);
-  assert.notEqual(
-    pickerBlock.indexOf("Use a passkey that was registered with encryption unlock support."),
-    -1
-  );
+  assert.notEqual(pickerBlock.indexOf('label="Passkey"'), -1);
   assert.notEqual(
     pickerBlock.indexOf("Use the key stored in this browser when it was marked as trusted."),
     -1
@@ -285,12 +282,8 @@ test("Authorize unlock flows unwrap locally before finalizing ZK authorization",
   }
 
   for (const expected of [
-    "apiService.webAuthnLoginStart()",
-    "getPasskeyCredential(start.public_key)",
-    "getPasskeyPrfResult(credential)",
-    "prfResultConfirmed: !!prfResult",
-    "This passkey signed you in but did not unlock encryption keys.",
-    "derivePasskeyPrfWrapKey({",
+    "unlockPasskeyArk({ sub: sessionData.sub, credentialId: selectedPasskeyId })",
+    "This passkey did not unlock encryption keys.",
     "await finishUnlockWithArk(ark);",
   ]) {
     assert.notEqual(passkeyBlock.indexOf(expected), -1);

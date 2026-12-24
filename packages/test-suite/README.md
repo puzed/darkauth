@@ -33,6 +33,18 @@ End-to-end test suite for DarkAuth using real databases, real servers, and Playw
    cd ../api && pnpm build
    ```
 
+## Passkey browser coverage
+
+From `packages/test-suite`, build the apps with `pnpm pretest` and install the Playwright browsers with `pnpm exec playwright install --with-deps chromium firefox webkit`. Run the focused matrix with:
+
+```bash
+PW_PASSKEY_MATRIX=1 pnpm exec playwright test tests/user/auth/passkeys.spec.ts --workers=1
+```
+
+Chrome's virtual authenticator exercises registration, sign-out, sign-in, local encryption unlock and mandatory two-factor verification. Firefox and WebKit run the fallback journeys alongside Chromium. The WebKit fixture presents an HTTPS origin to the browser for secure cookies and forwards requests to the local test server. The default Playwright configuration still runs the Chromium journeys in CI.
+
+For a release check on real hardware, try a platform passkey, a roaming security key and a password manager in separate browser profiles. Record the browser and provider versions, whether sign-in succeeds, and whether encrypted access works on that profile. Check that cancelling unlock leaves a working sign-in and that manual alternatives remain available. Never include credentials or key material in a test report.
+
 ## Running Tests
 
 Run all tests:

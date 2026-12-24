@@ -12,11 +12,15 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import api from "../services/api";
 import { afterOtpPath, otpVerifyPath } from "../services/otpNavigation";
-import { completePendingUnlock } from "../services/pendingUnlock";
+import { clearPendingPasskeyUnlock, completePendingUnlock } from "../services/pendingUnlock";
 import styles from "./OtpFlow.module.css";
 
 export default function OtpFlow() {
   const navigate = useNavigate();
+  const pendingUnlockAttempt = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pendingUnlockAttempt.current?.abort(), []);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [provisioningUri, setProvisioningUri] = useState<string | null>(null);
@@ -42,8 +46,10 @@ export default function OtpFlow() {
           setStep("setup");
           return;
         }
-        window.location.replace(afterOtpPath(window.location.search));
+        clearPendingPasskeyUnlock();
+        navigate(afterOtpPath(window.location.search), { replace: true });
       } catch (e) {
+        clearPendingPasskeyUnlock();
         setError(e instanceof Error ? e.message : "Failed to load OTP status");
       } finally {
         setLoading(false);
@@ -60,10 +66,15 @@ export default function OtpFlow() {
   const doSetupVerify = async () => {
     try {
       setError(null);
+      const attempt = new AbortController();
+      pendingUnlockAttempt.current = attempt;
       const res = await api.otpSetupVerify(code);
-      await completePendingUnlock();
+      if (attempt.signal.aborted) return;
+      await completePendingUnlock(attempt.signal);
+      if (attempt.signal.aborted) return;
       setBackupCodes(res.backup_codes || []);
     } catch (e) {
+      clearPendingPasskeyUnlock();
       setError(e instanceof Error ? e.message : "Verification failed");
     }
   };
@@ -82,7 +93,7 @@ export default function OtpFlow() {
         <BackupCodes codes={backupCodes} />
         <Button
           fullWidth
-          onClick={() => window.location.replace(afterOtpPath(window.location.search))}
+          onClick={() => navigate(afterOtpPath(window.location.search), { replace: true })}
         >
           Continue
         </Button>

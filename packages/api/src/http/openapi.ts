@@ -190,6 +190,8 @@ import {
   getWebAuthnCredentialsSchema as userWebAuthnCredentialsSchema,
   postWebAuthnLoginFinishSchema as userWebAuthnLoginFinishSchema,
   postWebAuthnLoginStartSchema as userWebAuthnLoginStartSchema,
+  postWebAuthnPrfFinishSchema as userWebAuthnPrfFinishSchema,
+  postWebAuthnPrfStartSchema as userWebAuthnPrfStartSchema,
   postWebAuthnRegisterFinishSchema as userWebAuthnRegisterFinishSchema,
   postWebAuthnRegisterStartSchema as userWebAuthnRegisterStartSchema,
 } from "../controllers/user/webauthn.ts";
@@ -306,6 +308,8 @@ const documentedSchemas: ControllerSchema[] = [
   userWebAuthnRegisterFinishSchema,
   userWebAuthnLoginStartSchema,
   userWebAuthnLoginFinishSchema,
+  userWebAuthnPrfStartSchema,
+  userWebAuthnPrfFinishSchema,
   userPasskeyPrfEnvelopeSchema,
   userWebAuthnCredentialsSchema,
   userWebAuthnCredentialRevokeSchema,

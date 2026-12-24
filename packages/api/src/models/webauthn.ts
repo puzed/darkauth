@@ -5,10 +5,10 @@ import type { Context } from "../types.ts";
 import { generateRandomBytes, generateRandomString } from "../utils/crypto.ts";
 import { createKeyEnvelope } from "./keybag.ts";
 
-const CHALLENGE_TYPES = new Set(["registration", "login"]);
+const CHALLENGE_TYPES = new Set(["registration", "login", "prf"]);
 const TRANSPORTS = new Set(["usb", "nfc", "ble", "hybrid", "internal", "cable", "smart-card"]);
 
-export type WebAuthnChallengeType = "registration" | "login";
+export type WebAuthnChallengeType = "registration" | "login" | "prf";
 
 export async function createWebAuthnChallenge(
   context: Context,
@@ -179,7 +179,7 @@ export async function revokeWebAuthnCredential(
 
 export async function updateWebAuthnCredentialUsage(
   context: Context,
-  data: { credentialId: string; sub: string; signCount: number }
+  data: { credentialId: string; sub: string; signCount: number; prfSupported?: true }
 ) {
   validateIdentifier(data.credentialId, "credentialId");
   validateIdentifier(data.sub, "sub");
@@ -188,7 +188,7 @@ export async function updateWebAuthnCredentialUsage(
   }
   const rows = await context.db
     .update(webauthnCredentials)
-    .set({ signCount: data.signCount, lastUsedAt: new Date() })
+    .set({ signCount: data.signCount, lastUsedAt: new Date(), prfSupported: data.prfSupported })
     .where(
       and(
         eq(webauthnCredentials.credentialId, data.credentialId),
@@ -251,23 +251,6 @@ export async function createPasskeyPrfEnvelope(
       )
     );
   return envelope;
-}
-
-export async function listPasskeyPrfUnlockCandidates(context: Context) {
-  return await context.db
-    .select({ credential: webauthnCredentials, envelope: keyEnvelopes })
-    .from(webauthnCredentials)
-    .innerJoin(keyEnvelopes, eq(webauthnCredentials.prfEnvelopeId, keyEnvelopes.envelopeId))
-    .where(
-      and(
-        eq(webauthnCredentials.prfSupported, true),
-        isNotNull(webauthnCredentials.prfSalt),
-        isNotNull(webauthnCredentials.prfEnvelopeId),
-        isNull(webauthnCredentials.revokedAt),
-        eq(keyEnvelopes.type, "passkey_prf"),
-        isNull(keyEnvelopes.revokedAt)
-      )
-    );
 }
 
 export async function getPasskeyPrfUnlockMaterial(

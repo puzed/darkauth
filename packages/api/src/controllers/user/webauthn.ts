@@ -7,11 +7,13 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import { z } from "zod/v4";
-import { UnauthorizedError, ValidationError } from "../../errors.ts";
+import { NotFoundError, UnauthorizedError, ValidationError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { withRateLimit } from "../../middleware/rateLimit.ts";
+import { assertScimEnvelopePolicy } from "../../models/scimPolicy.ts";
 import { getUserBySub } from "../../models/users.ts";
 import {
+  consumeWebAuthnChallenge,
   createPasskeyPrfEnvelope,
   createWebAuthnChallenge,
   createWebAuthnCredential,
@@ -19,7 +21,6 @@ import {
   getPasskeyPrfUnlockMaterial,
   getWebAuthnChallenge,
   getWebAuthnCredential,
-  listPasskeyPrfUnlockCandidates,
   listWebAuthnCredentials,
   revokeWebAuthnCredential,
   updateWebAuthnCredentialUsage,
@@ -27,9 +28,11 @@ import {
 import {
   createSession,
   getRefreshTokenTtlSeconds,
+  getSessionId,
   getSessionTtlSeconds,
   issueRefreshTokenCookie,
   issueSessionCookies,
+  markSessionKeyUnlocked,
   newSignInData,
   requireSession,
 } from "../../services/sessions.ts";
@@ -39,6 +42,7 @@ import {
   fromBase64Url,
   generateRandomBytes,
   generateRandomString,
+  sha256Base64Url,
   toBase64Url,
 } from "../../utils/crypto.ts";
 import { parseJsonSafely, readBody, sendJson } from "../../utils/http.ts";
@@ -69,7 +73,14 @@ const WebAuthnLoginFinishRequest = z.object({
   response: z.custom<AuthenticationResponseJSON>((value) =>
     Boolean(value && typeof value === "object")
   ),
-  prf_result_confirmed: z.boolean().optional(),
+});
+
+const WebAuthnPrfStartRequest = z.object({
+  credential_id: z.string().trim().min(1).max(2048),
+});
+
+const WebAuthnPrfFinishRequest = WebAuthnLoginFinishRequest.extend({
+  unlock_confirmed: z.boolean(),
 });
 
 export const postWebAuthnRegisterStart = withRateLimit("webauthn")(
@@ -150,7 +161,10 @@ export const postWebAuthnRegisterFinish = withRateLimit("webauthn")(
       expectedRPID: context.config.rpId,
       requireUserVerification: false,
     });
-    await consumeRegistrationChallenge(context, challenge.challenge);
+    await consumeWebAuthnChallenge(context, {
+      challenge: challenge.challenge,
+      type: "registration",
+    });
     if (!verification.verified) throw new ValidationError("WebAuthn registration failed");
     const info = verification.registrationInfo;
     const clientPrf = parsed.response.clientExtensionResults as { prf?: { enabled?: boolean } };
@@ -177,20 +191,7 @@ export const postWebAuthnLoginStart = withRateLimit("webauthn")(
     _request: IncomingMessage,
     response: ServerResponse
   ) {
-    const prfSalt = generateRandomBytes(32);
-    const candidates = await listPasskeyPrfUnlockCandidates(context);
-    const evalByCredential = Object.fromEntries(
-      candidates
-        .filter((candidate) => candidate.credential.prfSalt)
-        .map((candidate) => [
-          candidate.credential.credentialId,
-          { first: toBase64Url(candidate.credential.prfSalt || Buffer.alloc(0)) },
-        ])
-    );
-    const challenge = await createWebAuthnChallenge(context, {
-      type: "login",
-      metadata: { prf_salt: toBase64Url(prfSalt) },
-    });
+    const challenge = await createWebAuthnChallenge(context, { type: "login" });
 
     sendJson(response, 200, {
       challenge_id: challenge.challengeId,
@@ -200,17 +201,6 @@ export const postWebAuthnLoginStart = withRateLimit("webauthn")(
         timeout: 300000,
         userVerification: "preferred",
         allowCredentials: [],
-        extensions: {
-          prf:
-            candidates.length > 0
-              ? {
-                  eval: { first: toBase64Url(prfSalt) },
-                  evalByCredential,
-                }
-              : {
-                  eval: { first: toBase64Url(prfSalt) },
-                },
-        },
       },
     });
   }
@@ -227,23 +217,13 @@ export const postWebAuthnLoginFinish = withRateLimit("webauthn")(
     if (credential.revokedAt) throw new UnauthorizedError("Credential revoked");
     const challenge = await getWebAuthnChallenge(context, parsed.challenge_id);
     if (challenge.type !== "login") throw new ValidationError("Invalid WebAuthn challenge");
-    const verifier =
-      context.services.webauthn?.verifyAuthenticationResponse ?? verifyAuthenticationResponse;
-    const verification = await verifier({
-      response: parsed.response,
-      expectedChallenge: challenge.challenge,
-      expectedOrigin: expectedOrigin(context),
-      expectedRPID: context.config.rpId,
-      credential: {
-        id: credential.credentialId,
-        publicKey: new Uint8Array(credential.publicKey || Buffer.alloc(0)),
-        counter: credential.signCount,
-        transports: credential.transports as AuthenticatorTransport[],
-      },
-      requireUserVerification: false,
-    });
-    await consumeLoginChallenge(context, challenge.challenge);
-    if (!verification.verified) throw new UnauthorizedError("WebAuthn authentication failed");
+    const signCount = await verifyAssertion(
+      context,
+      parsed.response,
+      credential,
+      challenge.challenge
+    );
+    await consumeWebAuthnChallenge(context, { challenge: challenge.challenge, type: "login" });
     const user = await getUserBySub(context, credential.sub);
     if (!user) throw new UnauthorizedError("User not found");
     const { getUserOrganizations, isUserOtpRequired } = await import("../../models/rbac.ts");
@@ -261,22 +241,14 @@ export const postWebAuthnLoginFinish = withRateLimit("webauthn")(
     const updatedCredential = await updateWebAuthnCredentialUsage(context, {
       credentialId: credential.credentialId,
       sub: credential.sub,
-      signCount: verification.authenticationInfo.newCounter,
+      signCount,
     });
-    const canUnlock = credentialCanUnlockWithPrf(updatedCredential);
-    const unlock =
-      canUnlock && parsed.prf_result_confirmed
-        ? await getPasskeyPrfUnlockMaterial(context, {
-            credentialId: credential.credentialId,
-            sub: credential.sub,
-          })
-        : null;
     const { sessionId, refreshToken } = await createSession(context, "user", {
       sub: user.sub,
       email: user.email || undefined,
       name: user.name || undefined,
       ...sessionOrganization,
-      keyState: unlock ? "unlocked" : "locked",
+      keyState: "locked",
       otpRequired: await isUserOtpRequired(context, user.sub),
       otpVerified: false,
       ...newSignInData(request),
@@ -287,17 +259,137 @@ export const postWebAuthnLoginFinish = withRateLimit("webauthn")(
     issueRefreshTokenCookie(response, refreshToken, refreshTtlSeconds, false);
     sendJson(response, 200, {
       sub: user.sub,
-      key_state: unlock ? "unlocked" : "locked",
+      key_state: "locked",
       credential: serializePasskeyCredential(updatedCredential),
-      unlock: unlock
-        ? {
-            prf_salt: toBase64Url(asBuffer(unlock.credential.prfSalt)),
-            envelope: serializeKeyEnvelope(unlock.envelope),
-          }
-        : null,
+      unlock: null,
     });
   }
 );
+
+export const postWebAuthnPrfStart = withRateLimit("webauthn")(
+  async (context, request, response) => {
+    const session = await requireSession(context, request, false);
+    const sessionId = getSessionId(request, false);
+    if (!session.sub || !sessionId) throw new UnauthorizedError("User session required");
+    const parsed = parseBody(WebAuthnPrfStartRequest, await readBody(request));
+    const credential = await getWebAuthnCredential(context, parsed.credential_id);
+    if (credential.sub !== session.sub || credential.revokedAt) {
+      throw new NotFoundError("WebAuthn credential not found");
+    }
+    await assertScimEnvelopePolicy(context, session.sub, "passkey_prf");
+
+    const unlock = credentialCanUnlockWithPrf(credential)
+      ? await getPasskeyPrfUnlockMaterial(context, {
+          credentialId: credential.credentialId,
+          sub: session.sub,
+        })
+      : null;
+    const prfSalt = toBase64Url(unlock?.credential.prfSalt ?? generateRandomBytes(32));
+    const challenge = await createWebAuthnChallenge(context, {
+      type: "prf",
+      sub: session.sub,
+      credentialId: credential.credentialId,
+      metadata: {
+        sessionBinding: sha256Base64Url(sessionId),
+        envelopeId: unlock?.envelope.envelopeId,
+      },
+    });
+    sendJson(response, 200, {
+      challenge_id: challenge.challengeId,
+      prf_salt: prfSalt,
+      envelope: unlock ? serializeKeyEnvelope(unlock.envelope) : null,
+      public_key: {
+        challenge: challenge.challenge,
+        rpId: context.config.rpId,
+        timeout: 300000,
+        userVerification: "preferred",
+        allowCredentials: [
+          {
+            type: "public-key",
+            id: credential.credentialId,
+            transports: credential.transports,
+          },
+        ],
+        extensions: { prf: { eval: { first: prfSalt } } },
+      },
+    });
+  }
+);
+
+export const postWebAuthnPrfFinish = withRateLimit("webauthn")(
+  async (context, request, response) => {
+    const session = await requireSession(context, request, false);
+    const sessionId = getSessionId(request, false);
+    if (!session.sub || !sessionId) throw new UnauthorizedError("User session required");
+    const parsed = parseBody(WebAuthnPrfFinishRequest, await readBody(request));
+    const challenge = await getWebAuthnChallenge(context, parsed.challenge_id);
+    const metadata = challenge.metadata as { sessionBinding?: string; envelopeId?: string };
+    if (
+      challenge.type !== "prf" ||
+      challenge.sub !== session.sub ||
+      challenge.credentialId !== parsed.response.id ||
+      metadata.sessionBinding !== sha256Base64Url(sessionId)
+    ) {
+      throw new ValidationError("Invalid WebAuthn challenge");
+    }
+    const credential = await getWebAuthnCredential(context, parsed.response.id);
+    if (credential.sub !== session.sub || credential.revokedAt) {
+      throw new NotFoundError("WebAuthn credential not found");
+    }
+    await assertScimEnvelopePolicy(context, session.sub, "passkey_prf");
+    const signCount = await verifyAssertion(
+      context,
+      parsed.response,
+      credential,
+      challenge.challenge
+    );
+    await consumeWebAuthnChallenge(context, { challenge: challenge.challenge, type: "prf" });
+    if (parsed.unlock_confirmed) {
+      const material = await getPasskeyPrfUnlockMaterial(context, {
+        credentialId: credential.credentialId,
+        sub: session.sub,
+      });
+      if (metadata.envelopeId !== material.envelope.envelopeId) {
+        throw new ValidationError("Passkey PRF envelope changed during unlock");
+      }
+    }
+    await updateWebAuthnCredentialUsage(context, {
+      credentialId: credential.credentialId,
+      sub: session.sub,
+      signCount,
+      prfSupported: true,
+    });
+    if (parsed.unlock_confirmed) {
+      await markSessionKeyUnlocked(context, sessionId);
+    }
+    sendJson(response, 200, { key_state: parsed.unlock_confirmed ? "unlocked" : session.keyState });
+  }
+);
+
+async function verifyAssertion(
+  context: Context,
+  response: AuthenticationResponseJSON,
+  credential: Awaited<ReturnType<typeof getWebAuthnCredential>>,
+  challenge: string
+): Promise<number> {
+  const verifier =
+    context.services.webauthn?.verifyAuthenticationResponse ?? verifyAuthenticationResponse;
+  const verification = await verifier({
+    response,
+    expectedChallenge: challenge,
+    expectedOrigin: expectedOrigin(context),
+    expectedRPID: context.config.rpId,
+    credential: {
+      id: credential.credentialId,
+      publicKey: new Uint8Array(credential.publicKey || Buffer.alloc(0)),
+      counter: credential.signCount,
+      transports: credential.transports as AuthenticatorTransport[],
+    },
+    requireUserVerification: false,
+  });
+  if (!verification.verified) throw new UnauthorizedError("WebAuthn authentication failed");
+  return verification.authenticationInfo.newCounter;
+}
 
 export const postPasskeyPrfEnvelope = withAudit({
   eventType: "PASSKEY_PRF_ENVELOPE_CREATE",
@@ -486,6 +578,22 @@ export const postWebAuthnLoginFinishSchema = {
   responses: { 200: { description: "OK" }, ...genericErrors },
 } as const satisfies ControllerSchema;
 
+export const postWebAuthnPrfStartSchema = {
+  method: "POST",
+  path: "/webauthn/prf/start",
+  tags: ["WebAuthn"],
+  summary: "startWebAuthnPrfEvaluation",
+  responses: { 200: { description: "OK" }, ...genericErrors },
+} as const satisfies ControllerSchema;
+
+export const postWebAuthnPrfFinishSchema = {
+  method: "POST",
+  path: "/webauthn/prf/finish",
+  tags: ["WebAuthn"],
+  summary: "finishWebAuthnPrfEvaluation",
+  responses: { 200: { description: "OK" }, ...genericErrors },
+} as const satisfies ControllerSchema;
+
 export const postPasskeyPrfEnvelopeSchema = {
   method: "POST",
   path: "/webauthn/prf-envelope",
@@ -516,16 +624,6 @@ function parseBody<T>(schema: z.ZodType<T>, body: string): T {
     throw new ValidationError("Invalid request format", parsed.error.flatten());
   }
   return parsed.data;
-}
-
-async function consumeRegistrationChallenge(context: Context, challenge: string) {
-  const { consumeWebAuthnChallenge } = await import("../../models/webauthn.ts");
-  await consumeWebAuthnChallenge(context, { challenge, type: "registration" });
-}
-
-async function consumeLoginChallenge(context: Context, challenge: string) {
-  const { consumeWebAuthnChallenge } = await import("../../models/webauthn.ts");
-  await consumeWebAuthnChallenge(context, { challenge, type: "login" });
 }
 
 function expectedOrigin(context: Context) {

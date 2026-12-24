@@ -8,11 +8,16 @@ import {
   LoadingState,
   PasswordInput,
   RadioCards,
+  Select,
 } from "@DarkAuth/ui";
 import { Building2, Check, KeyRound, Mail, User } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useBranding } from "../hooks/useBranding";
-import apiService, { type DeviceApprovalResponse, type UserOrganization } from "../services/api";
+import apiService, {
+  type DeviceApprovalResponse,
+  type UserOrganization,
+  type WebAuthnCredentialResponse,
+} from "../services/api";
 import cryptoService, { fromBase64Url, sha256Base64Url, toBase64Url } from "../services/crypto";
 import deviceKeyStore from "../services/deviceKeyStore";
 import { logger } from "../services/logger";
@@ -25,13 +30,7 @@ import {
   type UnlockMethod,
   type UnlockPolicy,
 } from "../services/unlockPolicy";
-import {
-  browserSupportsWebAuthn,
-  derivePasskeyPrfWrapKey,
-  getPasskeyCredential,
-  getPasskeyPrfResult,
-  serializeAuthenticationResponse,
-} from "../services/webauthn";
+import { browserSupportsWebAuthn, unlockPasskeyArk } from "../services/webauthn";
 import AuthFrame from "./AuthFrame";
 import styles from "./Authorize.module.css";
 import { unlockArkWithExportKey } from "./KeyUnlockPanel";
@@ -121,6 +120,9 @@ export default function Authorize({
   const [unlockMethod, setUnlockMethod] = useState<UnlockMethod>("password");
   const [currentPassword, setCurrentPassword] = useState("");
   const [recoverySecret, setRecoverySecret] = useState("");
+  const [passkeys, setPasskeys] = useState<WebAuthnCredentialResponse[]>([]);
+  const [selectedPasskeyId, setSelectedPasskeyId] = useState("");
+
   const [recoveryLoading, setRecoveryLoading] = useState(false);
   const [keyUnlocked, setKeyUnlocked] = useState(sessionData.keyState === "unlocked");
   const [organizations, setOrganizations] = useState<UserOrganization[]>(
@@ -984,6 +986,28 @@ export default function Authorize({
     }
   };
 
+  useEffect(() => {
+    if (!recoveryVisible || unlockMethod !== "passkey" || previewData) return;
+    let cancelled = false;
+    apiService
+      .getWebAuthnCredentials()
+      .then((credentials) => {
+        if (cancelled) return;
+        const eligible = credentials.filter(
+          (credential) => credential.sub === sessionData.sub && credential.can_unlock
+        );
+        setPasskeys(eligible);
+        setSelectedPasskeyId(eligible[0]?.credential_id || "");
+      })
+      .catch((error) => {
+        if (!cancelled)
+          setError(error instanceof Error ? error.message : "Could not load passkeys");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [recoveryVisible, unlockMethod, previewData, sessionData.sub]);
+
   const unlockWithPasskey = async () => {
     if (!isUnlockMethodAllowed(unlockPolicy, "passkey")) {
       setError("Passkey encryption unlock is disabled by your organization policy.");
@@ -995,41 +1019,16 @@ export default function Authorize({
     }
     setRecoveryLoading(true);
     setError(null);
-    let prfResult: Uint8Array | null = null;
-    let wrapKey: Uint8Array | null = null;
     let ark: Uint8Array | null = null;
     try {
-      const start = await apiService.webAuthnLoginStart();
-      const credential = await getPasskeyCredential(start.public_key);
-      prfResult = getPasskeyPrfResult(credential);
-      const finish = await apiService.webAuthnLoginFinish({
-        challengeId: start.challenge_id,
-        response: serializeAuthenticationResponse(credential),
-        prfResultConfirmed: !!prfResult,
-      });
-      if (!prfResult || !finish.unlock?.envelope) {
-        throw new Error("This passkey signed you in but did not unlock encryption keys.");
-      }
-      wrapKey = await derivePasskeyPrfWrapKey({
-        prfResult,
-        sub: finish.sub,
-        credentialId: finish.credential.credential_id,
-      });
-      ark = await cryptoService.unwrapKeyMaterial(
-        fromBase64Url(finish.unlock.envelope.wrapped_key),
-        wrapKey,
-        fromBase64Url(finish.unlock.envelope.aad)
-      );
+      if (!selectedPasskeyId) throw new Error("No encryption unlock passkey is available.");
+      ark = await unlockPasskeyArk({ sub: sessionData.sub, credentialId: selectedPasskeyId });
+      if (!ark) throw new Error("This passkey did not unlock encryption keys.");
       await finishUnlockWithArk(ark);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Passkey unlock failed");
     } finally {
-      const arraysToClear = [prfResult, wrapKey, ark].filter(
-        (value): value is Uint8Array => value instanceof Uint8Array
-      );
-      if (arraysToClear.length > 0) {
-        cryptoService.clearSensitiveData(...arraysToClear);
-      }
+      if (ark) cryptoService.clearSensitiveData(ark);
       setRecoveryLoading(false);
     }
   };
@@ -1250,10 +1249,17 @@ export default function Authorize({
               />
             </Field>
           )}
-          {unlockMethodAllowed && unlockMethod === "passkey" && (
-            <p className={styles.text}>
-              Use a passkey that was registered with encryption unlock support.
-            </p>
+          {unlockMethodAllowed && unlockMethod === "passkey" && passkeys.length > 1 && (
+            <Field label="Passkey">
+              <Select
+                value={selectedPasskeyId}
+                onValueChange={setSelectedPasskeyId}
+                options={passkeys.map((passkey, index) => ({
+                  value: passkey.credential_id,
+                  label: passkey.label || `Passkey ${index + 1}`,
+                }))}
+              />
+            </Field>
           )}
           {unlockMethodAllowed && unlockMethod === "trusted_device" && (
             <p className={styles.text}>

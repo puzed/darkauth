@@ -3,25 +3,53 @@ import apiService from "./api";
 import cryptoService, { toBase64Url } from "./crypto";
 import { logger } from "./logger";
 import { saveUnlockedArk } from "./unlockedArk";
+import { unlockPasskeyArk } from "./webauthn";
 
-let pending: { sub: string; exportKey: Uint8Array } | null = null;
+type PendingUnlock = { sub: string; exportKey: Uint8Array } | { sub: string; credentialId: string };
+
+let pending: PendingUnlock | null = null;
+
+export function clearPendingUnlock(): void {
+  if (pending && "exportKey" in pending) cryptoService.clearSensitiveData(pending.exportKey);
+  pending = null;
+}
+
+export function clearPendingPasskeyUnlock(): void {
+  if (pending && "credentialId" in pending) clearPendingUnlock();
+}
 
 export function holdPendingUnlock(sub: string, exportKey: Uint8Array): void {
+  clearPendingUnlock();
   pending = { sub, exportKey: new Uint8Array(exportKey) };
 }
 
-export async function completePendingUnlock(): Promise<void> {
+export function holdPendingPasskeyUnlock(sub: string, credentialId: string): void {
+  clearPendingUnlock();
+  pending = { sub, credentialId };
+}
+
+export async function completePendingUnlock(signal?: AbortSignal): Promise<boolean> {
   const current = pending;
   pending = null;
-  if (!current) return;
+  if (!current) return false;
   let ark: Uint8Array | null = null;
   try {
-    ark = await unlockOrCreatePasswordArk(current.sub, current.exportKey);
+    const session = await apiService.getSession();
+    if (!session.authenticated || !session.otpVerified || session.sub !== current.sub) return false;
+    ark =
+      "credentialId" in current
+        ? await unlockPasskeyArk({ sub: current.sub, credentialId: current.credentialId, signal })
+        : await unlockOrCreatePasswordArk(current.sub, current.exportKey);
+    signal?.throwIfAborted();
+    if (!ark) return false;
     await saveUnlockedArk(current.sub, ark);
+    return true;
   } catch (error) {
     logger.warn(error, "Pending unlock after OTP failed");
+    return false;
   } finally {
-    cryptoService.clearSensitiveData(current.exportKey, ...(ark ? [ark] : []));
+    if ("exportKey" in current) cryptoService.clearSensitiveData(current.exportKey);
+    if (ark) cryptoService.clearSensitiveData(ark);
   }
 }
 

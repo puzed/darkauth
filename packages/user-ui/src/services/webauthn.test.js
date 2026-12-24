@@ -30,6 +30,7 @@ function loadWebAuthnModule() {
     module,
     exports: module.exports,
     require: (specifier) => {
+      if (specifier === "./api") return { default: {} };
       if (specifier === "./crypto") {
         return {
           default: { hkdf: async () => new Uint8Array() },
@@ -105,7 +106,9 @@ test("WebAuthn registration ceremony decodes browser inputs and serializes the c
       attestationObject: Uint8Array.from([3, 4]).buffer,
       getTransports: () => ["internal"],
     };
-    credential.getClientExtensionResults = () => ({ prf: { enabled: true } });
+    credential.getClientExtensionResults = () => ({
+      prf: { enabled: true, results: { first: Uint8Array.from([31, 32, 33]) } },
+    });
     return credential;
   };
 
@@ -200,7 +203,7 @@ test("WebAuthn login ceremony decodes PRF options, serializes assertion, and exp
   assert.equal(serialized.id, "credential-login");
   assert.equal(serialized.rawId, "Dg8");
   assert.equal(serialized.type, "public-key");
-  assert.deepEqual([...serialized.clientExtensionResults.prf.results.first], [31, 32, 33]);
+  assert.equal(JSON.stringify(serialized.clientExtensionResults), "{}");
 });
 
 test("WebAuthn mocked ceremonies handle auth-only passkeys without PRF output", async () => {

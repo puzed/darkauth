@@ -1,5 +1,5 @@
 import { LoadingScreen } from "@DarkAuth/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Navigate,
   Route,
@@ -29,6 +29,7 @@ import apiService, { type UserOrganization } from "./services/api";
 import { clearAllDrk } from "./services/drkStorage";
 import { logger } from "./services/logger";
 import { otpSetupPath, otpVerifyPath } from "./services/otpNavigation";
+import { clearPendingPasskeyUnlock, clearPendingUnlock } from "./services/pendingUnlock";
 import { clearAllUnlockedArks } from "./services/unlockedArk";
 
 interface SessionData {
@@ -250,6 +251,12 @@ function AppContent() {
   const activeOrganizationId = sessionData?.organizationId || "";
   const isOtpRoute = location.pathname === "/otp/setup" || location.pathname === "/otp/verify";
 
+  const wasOtpRoute = useRef(false);
+  useEffect(() => {
+    if (wasOtpRoute.current && !isOtpRoute) clearPendingPasskeyUnlock();
+    wasOtpRoute.current = isOtpRoute;
+  }, [isOtpRoute]);
+
   useEffect(() => {
     if (!sessionSub || isOtpRoute) {
       setOrganizations([]);
@@ -281,6 +288,7 @@ function AppContent() {
 
   useEffect(() => {
     const handleSessionExpired = () => {
+      clearPendingUnlock();
       setSessionData(null);
       clearAllDrk();
       clearAllUnlockedArks();
@@ -474,6 +482,7 @@ function AppContent() {
   };
 
   const handleLogout = async () => {
+    clearPendingUnlock();
     clearAllDrk();
     clearAllUnlockedArks();
     try {
