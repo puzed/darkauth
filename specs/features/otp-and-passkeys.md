@@ -38,7 +38,7 @@
 ## Passkey Authentication
 
 - Passkey registration requires an authenticated user session. Login is discoverable and does not require an email or username before the WebAuthn ceremony.
-- Challenges are short-lived, server-stored, typed as registration or authentication, and consumed only by the matching ceremony.
+- Challenges are short-lived, server-stored, and consumed only by the matching registration, login, or scoped PRF ceremony.
 - Registration and authentication validate expected origin, RP ID, challenge, credential public key, and signature counter.
 - WebAuthn requests set user verification to `preferred`, and server verification uses `requireUserVerification: false`. User verification is recorded when supplied but is not required for a valid DarkAuth passkey ceremony.
 - Credentials record transports, counters, backup eligibility/state, observed user verification, PRF support, label, use time, and revocation state. A revoked credential cannot sign in.
@@ -49,6 +49,8 @@
 - A passkey can be authentication-only or authentication plus encryption-key unlock.
 - Registration requests the WebAuthn PRF extension when available. Capability alone does not make the credential an unlock method.
 - A PRF passkey becomes an unlock method only after the browser confirms a real PRF result and stores a client-created envelope wrapping the account key. The server stores the encrypted envelope, salt, AAD, and metadata, never the PRF output or plaintext key.
-- Login requests PRF evaluation for eligible credentials. A confirmed result for a credential with a valid envelope returns the material needed for client-side unwrap and permits the session key state to become unlocked.
+- Discoverable login does not disclose passkey IDs or PRF salts. After authentication, the browser can request a separate assertion for the selected credential and evaluate its stored salt. That assertion belongs to the current session and does not create or replace a session.
+- When login requires OTP, the browser keeps the selected credential in memory and requests the PRF assertion only after OTP completes for the same subject.
+- The browser unwraps the envelope locally. A verified assertion and client confirmation of successful unwrap allow the current session key state to become unlocked.
 - If PRF is absent, unsupported, inconsistent on another device, or has no envelope, passkey authentication can still succeed with `keyState: "locked"`. ZK authorization then requires another unlock method.
 - Credential revocation also removes that credential as a future authentication and PRF-unlock path; users must retain another recovery or unlock method before relying on ZK data.

@@ -21,7 +21,11 @@ export default defineConfig({
     colorScheme: process.env.COLOR_SCHEME === 'dark' ? 'dark' : process.env.COLOR_SCHEME === 'light' ? 'light' : undefined,
   },
   outputDir,
-  projects: [
+  projects: process.env.PW_PASSKEY_MATRIX === '1' ? [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], channel: browserChannel } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+  ] : [
     {
       name: browserChannel || 'chromium',
       use: { ...devices['Desktop Chrome'], channel: browserChannel, viewport: { width: 1400, height: 800 } },

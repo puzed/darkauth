@@ -3,11 +3,15 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import api from "../services/api";
 import { afterOtpPath, otpSetupPath } from "../services/otpNavigation";
-import { completePendingUnlock } from "../services/pendingUnlock";
+import { clearPendingPasskeyUnlock, completePendingUnlock } from "../services/pendingUnlock";
 import AuthFrame from "./AuthFrame";
 
 export default function OtpVerifyView() {
   const navigate = useNavigate();
+  const pendingUnlockAttempt = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pendingUnlockAttempt.current?.abort(), []);
+
   const [code, setCode] = useState("");
   const [useBackup, setUseBackup] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +36,7 @@ export default function OtpVerifyView() {
         const session = await api.getSession();
         const requiresOtp = !!session.otpRequired || statusRequired;
         if (session.otpVerified || (statusChecked && !requiresOtp)) {
+          clearPendingPasskeyUnlock();
           navigate(afterOtpPath(window.location.search), { replace: true });
         }
       } catch {}
@@ -53,10 +58,15 @@ export default function OtpVerifyView() {
     setLoading(true);
     setError(null);
     try {
+      const attempt = new AbortController();
+      pendingUnlockAttempt.current = attempt;
       await api.otpVerify(code);
-      await completePendingUnlock();
-      window.location.replace(afterOtpPath(window.location.search));
+      if (attempt.signal.aborted) return;
+      await completePendingUnlock(attempt.signal);
+      if (attempt.signal.aborted) return;
+      navigate(afterOtpPath(window.location.search), { replace: true });
     } catch (err) {
+      clearPendingPasskeyUnlock();
       setError(err instanceof Error ? err.message : "Verification failed");
     } finally {
       setLoading(false);

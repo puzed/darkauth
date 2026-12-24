@@ -13,17 +13,21 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useBranding } from "../hooks/useBranding";
 import apiService from "../services/api";
-import cryptoService, { fromBase64Url } from "../services/crypto";
+import cryptoService from "../services/crypto";
 import { logger } from "../services/logger";
 import opaqueService, { type OpaqueLoginState } from "../services/opaque";
-import { holdPendingUnlock, unlockOrCreatePasswordArk } from "../services/pendingUnlock";
+import {
+  clearPendingUnlock,
+  holdPendingPasskeyUnlock,
+  holdPendingUnlock,
+  unlockOrCreatePasswordArk,
+} from "../services/pendingUnlock";
 import { saveUnlockedArk } from "../services/unlockedArk";
 import {
   browserSupportsWebAuthn,
-  derivePasskeyPrfWrapKey,
   getPasskeyCredential,
-  getPasskeyPrfResult,
   serializeAuthenticationResponse,
+  unlockPasskeyArk,
 } from "../services/webauthn";
 import AuthFrame from "./AuthFrame";
 
@@ -203,7 +207,7 @@ export default function Login({
   }, [formData.email]);
 
   const startFederationLogin = () => {
-    if (!federationConnection) return;
+    if (!federationConnection || loading || passkeyLoading || federationLoading) return;
     setFederationLoading(true);
     const returnTo = `${window.location.pathname}${window.location.search}`;
     const params = new URLSearchParams({
@@ -215,67 +219,66 @@ export default function Login({
   };
 
   const handlePasskeyLogin = async () => {
+    if (loading || passkeyLoading || federationLoading) return;
     if (!browserSupportsWebAuthn()) {
       setErrors({ general: "This browser does not support passkey sign-in." });
       return;
     }
+    clearPendingUnlock();
     setPasskeyLoading(true);
     setErrors({});
+    let ark: Uint8Array | null = null;
     try {
       const start = await apiService.webAuthnLoginStart();
       const credential = await getPasskeyCredential(start.public_key);
-      const prfResult = getPasskeyPrfResult(credential);
       const finish = await apiService.webAuthnLoginFinish({
         challengeId: start.challenge_id,
         response: serializeAuthenticationResponse(credential),
-        prfResultConfirmed: !!prfResult,
       });
       const session = await apiService.getSession();
-      if (session.otpRequired && !session.otpVerified) {
-        if (prfResult) cryptoService.clearSensitiveData(prfResult);
-        onLogin({
-          sub: finish.sub,
-          name: session.name,
-          email: session.email,
-          keyState: "locked",
-        });
-        return;
-      }
-      if (prfResult && finish.unlock?.envelope) {
-        const wrapKey = await derivePasskeyPrfWrapKey({
-          prfResult,
-          sub: finish.sub,
-          credentialId: finish.credential.credential_id,
-        });
-        const ark = await cryptoService.unwrapKeyMaterial(
-          fromBase64Url(finish.unlock.envelope.wrapped_key),
-          wrapKey,
-          fromBase64Url(finish.unlock.envelope.aad)
-        );
-        await saveUnlockedArk(finish.sub, ark);
-        cryptoService.clearSensitiveData(prfResult, wrapKey, ark);
+      if (session.sub !== finish.sub) throw new Error("The sign-in session changed");
+      if (finish.credential.can_unlock) {
+        const clientRequiresOtp =
+          new URLSearchParams(window.location.search).get("require_two_factor") === "1";
+        if ((session.otpRequired || clientRequiresOtp) && !session.otpVerified) {
+          holdPendingPasskeyUnlock(finish.sub, finish.credential.credential_id);
+        } else {
+          try {
+            ark = await unlockPasskeyArk({
+              sub: finish.sub,
+              credentialId: finish.credential.credential_id,
+            });
+            if (ark) await saveUnlockedArk(finish.sub, ark);
+          } catch (error) {
+            logger.warn(error, "Passkey sign-in completed with encryption keys locked");
+          }
+        }
       }
       onLogin({
         sub: finish.sub,
         name: session.name,
         email: session.email,
         passwordResetRequired: !!session.passwordResetRequired,
-        keyState: finish.unlock ? "unlocked" : session.keyState || finish.key_state || "locked",
+        keyState: ark ? "unlocked" : "locked",
         organizationId: session.organizationId,
         organizationSlug: session.organizationSlug,
       });
     } catch (error) {
+      clearPendingUnlock();
       logger.error(error, "Passkey login failed");
       setErrors({
         general: error instanceof Error ? error.message : "Passkey sign-in failed.",
       });
     } finally {
+      if (ark) cryptoService.clearSensitiveData(ark);
       setPasskeyLoading(false);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || passkeyLoading || federationLoading) return;
+    clearPendingUnlock();
 
     const formErrors = validateForm();
     if (Object.keys(formErrors).length > 0) {
@@ -504,7 +507,12 @@ export default function Login({
               </Button>
             </div>
           ) : null}
-          <Button type="submit" fullWidth loading={loading}>
+          <Button
+            type="submit"
+            fullWidth
+            loading={loading}
+            disabled={passkeyLoading || federationLoading}
+          >
             {loading
               ? branding.getText("signingIn", "Signing in...")
               : branding.getText("signin", "Sign in")}
@@ -514,7 +522,7 @@ export default function Login({
             <Button
               variant="secondary"
               fullWidth
-              disabled={loading}
+              disabled={loading || passkeyLoading}
               loading={federationLoading}
               onClick={startFederationLogin}
             >
@@ -526,7 +534,7 @@ export default function Login({
               variant="secondary"
               fullWidth
               icon={<KeyRound aria-hidden="true" />}
-              disabled={loading}
+              disabled={loading || federationLoading}
               loading={passkeyLoading}
               onClick={handlePasskeyLogin}
             >

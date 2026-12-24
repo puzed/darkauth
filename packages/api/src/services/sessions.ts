@@ -308,6 +308,15 @@ export async function updateSession(
     .where(eq(sessions.id, sessionId));
 }
 
+export async function markSessionKeyUnlocked(context: Context, sessionId: string): Promise<void> {
+  const [updated] = await context.db
+    .update(sessions)
+    .set({ data: sql`${sessions.data} || '{"keyState":"unlocked"}'::jsonb` })
+    .where(and(eq(sessions.id, sessionId), gt(sessions.expiresAt, new Date())))
+    .returning();
+  if (!updated) throw new UnauthorizedError("Invalid or expired session");
+}
+
 export async function updateUserSessionsProfile(
   context: Context,
   sub: string,

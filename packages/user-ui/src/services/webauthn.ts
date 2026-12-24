@@ -1,3 +1,4 @@
+import apiService from "./api";
 import cryptoService, { fromBase64Url, toBase64Url } from "./crypto";
 
 type PublicKeyCredentialWithExtensions = PublicKeyCredential & {
@@ -21,7 +22,7 @@ type RegistrationPublicKeyOptions = Omit<
   extensions?: WebAuthnJsonExtensions;
 };
 
-type AuthenticationPublicKeyOptions = Omit<
+export type AuthenticationPublicKeyOptions = Omit<
   PublicKeyCredentialRequestOptions,
   "challenge" | "allowCredentials" | "extensions"
 > & {
@@ -99,8 +100,12 @@ export async function createPasskeyCredential(publicKey: RegistrationPublicKeyOp
   return credential as PublicKeyCredentialWithExtensions;
 }
 
-export async function getPasskeyCredential(publicKey: AuthenticationPublicKeyOptions) {
+export async function getPasskeyCredential(
+  publicKey: AuthenticationPublicKeyOptions,
+  signal?: AbortSignal
+) {
   const credential = await navigator.credentials.get({
+    signal,
     publicKey: {
       ...publicKey,
       challenge: fromBase64Url(publicKey.challenge),
@@ -128,7 +133,7 @@ export function serializeRegistrationResponse(credential: PublicKeyCredentialWit
       attestationObject: toBase64Url(response.attestationObject),
       transports: typeof response.getTransports === "function" ? response.getTransports() : [],
     },
-    clientExtensionResults: credential.getClientExtensionResults(),
+    clientExtensionResults: serializeExtensionResults(credential),
   };
 }
 
@@ -144,8 +149,71 @@ export function serializeAuthenticationResponse(credential: PublicKeyCredentialW
       signature: toBase64Url(response.signature),
       userHandle: response.userHandle ? toBase64Url(response.userHandle) : null,
     },
-    clientExtensionResults: credential.getClientExtensionResults(),
+    clientExtensionResults: serializeExtensionResults(credential),
   };
+}
+
+function serializeExtensionResults(credential: PublicKeyCredentialWithExtensions) {
+  const { prf, ...extensions } = credential.getClientExtensionResults();
+  return prf?.enabled === undefined ? extensions : { ...extensions, prf: { enabled: prf.enabled } };
+}
+
+async function beginPasskeyPrfEvaluation(credentialId: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const start = await apiService.webAuthnPrfStart(credentialId);
+  const credential = await getPasskeyCredential(start.public_key, signal);
+  if (credential.id !== credentialId) throw new Error("Unexpected passkey");
+  const prfResult = getPasskeyPrfResult(credential);
+  const finish = (unlockConfirmed: boolean) =>
+    apiService.webAuthnPrfFinish({
+      challengeId: start.challenge_id,
+      response: serializeAuthenticationResponse(credential),
+      unlockConfirmed,
+    });
+  return { prfResult, prfSalt: start.prf_salt, envelope: start.envelope, finish };
+}
+
+export async function evaluatePasskeyPrf(credentialId: string) {
+  const { prfResult, prfSalt, finish } = await beginPasskeyPrfEvaluation(credentialId);
+  try {
+    if (prfResult) await finish(false);
+    return { prfResult, prfSalt };
+  } catch (error) {
+    if (prfResult) cryptoService.clearSensitiveData(prfResult);
+    throw error;
+  }
+}
+
+export async function unlockPasskeyArk({
+  sub,
+  credentialId,
+  signal,
+}: {
+  sub: string;
+  credentialId: string;
+  signal?: AbortSignal;
+}): Promise<Uint8Array | null> {
+  const { prfResult, envelope, finish } = await beginPasskeyPrfEvaluation(credentialId, signal);
+  if (!prfResult) return null;
+  let wrapKey: Uint8Array | undefined;
+  let ark: Uint8Array | undefined;
+  try {
+    if (!envelope || envelope.sub !== sub) return null;
+    wrapKey = await derivePasskeyPrfWrapKey({ prfResult, sub, credentialId });
+    ark = await cryptoService.unwrapKeyMaterial(
+      fromBase64Url(envelope.wrapped_key),
+      wrapKey,
+      fromBase64Url(envelope.aad)
+    );
+    signal?.throwIfAborted();
+    await finish(true);
+    return ark;
+  } catch (error) {
+    if (ark) cryptoService.clearSensitiveData(ark);
+    throw error;
+  } finally {
+    cryptoService.clearSensitiveData(prfResult, ...(wrapKey ? [wrapKey] : []));
+  }
 }
 
 export function getPasskeyPrfResult(

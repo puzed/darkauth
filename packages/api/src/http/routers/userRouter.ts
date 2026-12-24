@@ -130,6 +130,8 @@ import {
   postWebAuthnCredentialRevoke,
   postWebAuthnLoginFinish,
   postWebAuthnLoginStart,
+  postWebAuthnPrfFinish,
+  postWebAuthnPrfStart,
   postWebAuthnRegisterFinish,
   postWebAuthnRegisterStart,
 } from "../../controllers/user/webauthn.ts";
@@ -436,6 +438,14 @@ export function createUserRouter(context: Context) {
 
       if (method === "POST" && pathname === "/webauthn/login/finish") {
         return await postWebAuthnLoginFinish(context, request, response);
+      }
+
+      if (method === "POST" && pathname === "/webauthn/prf/start") {
+        return await postWebAuthnPrfStart(context, request, response);
+      }
+
+      if (method === "POST" && pathname === "/webauthn/prf/finish") {
+        return await postWebAuthnPrfFinish(context, request, response);
       }
 
       if (method === "POST" && pathname === "/webauthn/prf-envelope") {

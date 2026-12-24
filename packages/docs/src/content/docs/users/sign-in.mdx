@@ -32,7 +32,9 @@ Federated sign-in can authenticate the account, but it does not automatically un
 
 If passkeys are available for the account and browser, a user may sign in with a passkey. Some passkeys are authentication-only. Others support WebAuthn PRF and can also unlock encrypted account material.
 
-If a passkey signs the user in but cannot unlock keys, the session is key locked. The user can still access ordinary account pages, but zero-knowledge clients need an additional unlock method before DarkAuth can deliver client app keys.
+After you select a passkey, complete any required two-factor check. If you set up encrypted access for that passkey, your browser may ask you to confirm it again. This second prompt unlocks your account keys on this device.
+
+If you cancel that prompt or the browser cannot unlock the keys, you can still use ordinary account pages. When an app needs encrypted data, choose another available unlock method. Signing in with a synced passkey does not automatically make this browser a trusted device.
 
 ## Registration
 
