@@ -39,6 +39,7 @@
 ## Logout
 
 - First-party logout is `POST /api/user/logout` with user session and CSRF protection. It deletes the current session, clears user authentication, CSRF, and refresh cookies, and returns JSON.
+- When first-party logout names a pending `request_id` bound to the current user, that request is released so another account can sign in and complete it. Requests bound to other users are untouched.
 - The advertised OIDC end-session endpoint is `GET /api/user/logout`.
 - A valid `id_token_hint` is signature- and issuer-checked; its audience resolves the client. If `client_id` is also supplied, it must match that audience.
 - `post_logout_redirect_uri` is accepted only as an exact match in that client's `postLogoutRedirectUris`. `state` is appended to the accepted redirect.

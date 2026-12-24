@@ -3,7 +3,6 @@ import {
   Button,
   cx,
   Field,
-  Identity,
   ItemList,
   LoadingState,
   PasswordInput,
@@ -34,6 +33,7 @@ import { browserSupportsWebAuthn, unlockPasskeyArk } from "../services/webauthn"
 import AuthFrame from "./AuthFrame";
 import styles from "./Authorize.module.css";
 import { unlockArkWithExportKey } from "./KeyUnlockPanel";
+import SignedInAs from "./SignedInAs";
 
 interface ScopeInfo {
   scope: string;
@@ -93,6 +93,7 @@ interface AuthorizeProps {
     organizationSlug?: string;
     keyState?: "locked" | "unlocked" | "setup_required";
   };
+  onLogout: () => void;
   onRecoverWithOldPassword?: () => void;
   previewData?: {
     organizations?: UserOrganization[];
@@ -110,6 +111,7 @@ const scopeIcons: Record<string, ReactNode> = {
 export default function Authorize({
   authRequest,
   sessionData,
+  onLogout,
   onRecoverWithOldPassword: _onRecoverWithOldPassword,
   previewData,
 }: AuthorizeProps) {
@@ -1101,11 +1103,7 @@ export default function Authorize({
       description={authorizeDescription}
       footer={`By continuing, you allow ${authRequest.clientName} to access the requested information. You can revoke this access later.`}
     >
-      <Identity
-        label={signedInAs}
-        name={sessionData.name || sessionData.email || "Account"}
-        detail={sessionData.name ? sessionData.email : undefined}
-      />
+      <SignedInAs label={signedInAs} sessionData={sessionData} onLogout={onLogout} />
 
       {requireOrganizationSelection &&
         (organizationsLoading ? (

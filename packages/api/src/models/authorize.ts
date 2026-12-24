@@ -92,6 +92,13 @@ export async function deletePendingAuthForUser(context: Context, userSub: string
   await context.db.delete(pendingAuth).where(eq(pendingAuth.userSub, userSub));
 }
 
+export async function releasePendingAuth(context: Context, requestId: string, userSub: string) {
+  await context.db
+    .update(pendingAuth)
+    .set({ userSub: null })
+    .where(and(eq(pendingAuth.requestId, requestId), eq(pendingAuth.userSub, userSub)));
+}
+
 export async function consumePendingAuth(context: Context, requestId: string, userSub: string) {
   const [row] = await context.db
     .delete(pendingAuth)

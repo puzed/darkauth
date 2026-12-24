@@ -141,4 +141,61 @@ test.describe('User - OTP - Required by a client', () => {
     await approve.click()
     await expectSignedIn(page, 'vault-app')
   })
+
+  test('signing out mid-request lets another account finish it', async ({ page }) => {
+    test.setTimeout(120000)
+    const session = await getAdminSession(servers, admin)
+    const updated = await fetch(`${servers.adminUrl}/admin/clients/vault-app`, {
+      method: 'PUT',
+      headers: {
+        Cookie: session.cookieHeader,
+        Origin: servers.adminUrl,
+        'Content-Type': 'application/json',
+        'x-csrf-token': session.csrfToken,
+      },
+      body: JSON.stringify({ requireTwoFactor: true }),
+    })
+    expect(updated.ok).toBe(true)
+    const [first, second] = ['first', 'second'].map((name) => ({
+      email: `sign-out-${name}-${Date.now()}@example.com`,
+      name: `Sign Out ${name}`,
+      password: 'Passw0rd!123',
+    }))
+    for (const user of [first, second]) {
+      await createUserViaAdmin(servers, rootAdmin, user, { createPersonalOrganization: true })
+    }
+    await page.route(`${new URL(redirectUri).origin}/**`, (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<h1>Signed in</h1>' })
+    )
+    const signIn = async (user: typeof first) => {
+      await page.waitForURL(/\/login/)
+      await page.fill('input[type="email"]', user.email)
+      await page.fill('input[type="password"]', user.password)
+      await page.click('button[type="submit"]')
+    }
+    const signOut = page.getByRole('button', { name: 'Sign out', exact: true })
+    const approve = page.getByRole('button', { name: 'Authorize', exact: true })
+
+    await page.goto(servers.userUrl)
+    await signIn(first)
+    await page.waitForURL(/\/apps/)
+    await page.goto(authorizeUrl(servers.userUrl, 'fun-app'))
+    await expect(approve).toBeVisible()
+    await signOut.click()
+    await signIn(second)
+    await expect(page.getByText(second.email)).toBeVisible()
+    await approve.click()
+    await expectSignedIn(page, 'fun-app')
+
+    await page.goto(authorizeUrl(servers.userUrl, 'vault-app'))
+    await page.waitForURL(/\/otp\/setup/)
+    await expect(page.getByPlaceholder('123456')).toBeVisible()
+    await signOut.click()
+    await signIn(first)
+    await page.waitForURL(/\/otp\/setup/)
+    await expect(page.getByText(first.email)).toBeVisible()
+    await signOut.click()
+    await page.waitForURL(/\/login/)
+    expect(new URL(page.url()).searchParams.get('request_id')).toBeTruthy()
+  })
 })

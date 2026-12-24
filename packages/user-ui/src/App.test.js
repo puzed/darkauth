@@ -16,8 +16,9 @@ test("prompt=login and prompt=select_account require signing in again before aut
   assert.match(source, /useState<string \| null>\(\s*readReauthenticatedRequestId\(\)\s*\)/);
   const authorizeRoute = source.slice(source.indexOf('path="/authorize"'));
   const gate = authorizeRoute.indexOf("reauthenticationRequired ? (");
-  const render = authorizeRoute.indexOf("<Authorize authRequest={authRequest}");
+  const render = authorizeRoute.indexOf("<Authorize\n");
   assert.notEqual(gate, -1);
+  assert.notEqual(render, -1);
   assert.ok(gate < render);
 });
 
@@ -27,7 +28,8 @@ test("the authorize route is gated on OTP like every other protected route", () 
     source.indexOf('path="/switch-org"')
   );
   const gate = authorizeRoute.indexOf("<OtpGate required={authRequest.requireTwoFactor}>");
-  const render = authorizeRoute.indexOf("<Authorize authRequest={authRequest}");
+  const render = authorizeRoute.indexOf("<Authorize\n");
   assert.notEqual(gate, -1);
+  assert.notEqual(render, -1);
   assert.ok(gate < render);
 });

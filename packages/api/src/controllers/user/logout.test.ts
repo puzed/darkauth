@@ -7,8 +7,9 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
 import { createPglite } from "../../db/pglite.ts";
-import { clients, sessions, users } from "../../db/schema.ts";
+import { clients, pendingAuth, sessions, users } from "../../db/schema.ts";
 import { InvalidRequestError } from "../../errors.ts";
+import { createPendingAuth } from "../../models/authorize.ts";
 import { generateEdDSAKeyPair, signJWT, storeKeyPair } from "../../services/jwks.ts";
 import { USER_AUTH_COOKIE_NAME } from "../../services/sessions.ts";
 import type { Context } from "../../types.ts";
@@ -321,6 +322,51 @@ test("POST logout with no params returns logged_out and ends session", async () 
       where: eq(sessions.id, "post-logout-session-id"),
     });
     assert.equal(remaining, undefined);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("POST logout releases only the named authorization request of the current user", async () => {
+  const { context, cleanup } = await createContext();
+  try {
+    await createUser(context);
+    await context.db.insert(users).values({ sub: "other-sub", email: "other@example.com" });
+    await createLogoutClient(context);
+    for (const [requestId, userSub] of [
+      ["own-request", "user-sub"],
+      ["unnamed-request", "user-sub"],
+      ["other-request", "other-sub"],
+    ]) {
+      await createPendingAuth(context, {
+        requestId,
+        clientId: "logout-client",
+        redirectUri: "https://app.example.com/callback",
+        scope: "openid",
+        userSub,
+        origin: "http://localhost",
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+    }
+    for (const requestId of ["own-request", "other-request"]) {
+      await createUserSession(context, `session-${requestId}`);
+      await postLogout(
+        context,
+        createRequest({
+          method: "POST",
+          body: new URLSearchParams({ request_id: requestId }).toString(),
+          cookie: cookie(`session-${requestId}`),
+        }),
+        createResponse()
+      );
+    }
+
+    const rows = await context.db.select().from(pendingAuth);
+    assert.deepEqual(Object.fromEntries(rows.map((row) => [row.requestId, row.userSub])), {
+      "own-request": null,
+      "unnamed-request": "user-sub",
+      "other-request": "other-sub",
+    });
   } finally {
     await cleanup();
   }

@@ -427,6 +427,7 @@ function PreviewAuthorize() {
   return (
     <Authorize
       sessionData={previewSession}
+      onLogout={() => {}}
       authRequest={{
         requestId: "req_preview",
         clientName: isZkKey ? "Example Client 1" : "Gitea",

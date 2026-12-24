@@ -1,4 +1,4 @@
-import { LoadingScreen } from "@DarkAuth/ui";
+import { LoadingScreen, toast } from "@DarkAuth/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Navigate,
@@ -486,13 +486,16 @@ function AppContent() {
     clearAllDrk();
     clearAllUnlockedArks();
     try {
-      await apiService.logout();
+      await apiService.logout(pendingRequestId);
       setSessionData(null);
-      setAuthRequest(null);
-      setAuthRequestSearch(null);
-      navigate("/login");
+      navigate(hasPendingRequest ? appendSearch("/login") : "/login");
     } catch (error) {
       logger.error(error, "Logout failed");
+      toast({
+        title: "Unable to sign out",
+        description: error instanceof Error ? error.message : undefined,
+        tone: "danger",
+      });
     }
   };
   return (
@@ -557,7 +560,7 @@ function AppContent() {
             loading ? (
               <LoadingScreen />
             ) : !sessionData ? (
-              <Navigate to="/login" replace />
+              <Navigate to={appendSearch("/login")} replace />
             ) : (
               <OtpSetupView sessionData={sessionData} onLogout={handleLogout} />
             )
@@ -565,7 +568,18 @@ function AppContent() {
         />
         <Route path="/otp-setup" element={<Navigate to="/otp/setup" replace />} />
         <Route path="/otp" element={<Navigate to="/otp/verify" replace />} />
-        <Route path="/otp/verify" element={<OtpVerifyView />} />
+        <Route
+          path="/otp/verify"
+          element={
+            loading ? (
+              <LoadingScreen />
+            ) : !sessionData ? (
+              <Navigate to={appendSearch("/login")} replace />
+            ) : (
+              <OtpVerifyView sessionData={sessionData} onLogout={handleLogout} />
+            )
+          }
+        />
         <Route
           path="/authorize"
           element={
@@ -583,7 +597,11 @@ function AppContent() {
               <Navigate to={appendSearch("/login")} replace />
             ) : (
               <OtpGate required={authRequest.requireTwoFactor}>
-                <Authorize authRequest={authRequest} sessionData={sessionData} />
+                <Authorize
+                  authRequest={authRequest}
+                  sessionData={sessionData}
+                  onLogout={handleLogout}
+                />
               </OtpGate>
             )
           }
@@ -601,6 +619,7 @@ function AppContent() {
               <OtpGate>
                 <SwitchOrg
                   sessionData={sessionData}
+                  onLogout={handleLogout}
                   onOrganizationChanged={updateSessionOrganization}
                 />
               </OtpGate>

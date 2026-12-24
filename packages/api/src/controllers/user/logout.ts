@@ -2,12 +2,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
 import { InvalidRequestError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
+import { releasePendingAuth } from "../../models/authorize.ts";
 import { getClient } from "../../models/clients.ts";
 import { verifyIdTokenHint } from "../../services/jwks.ts";
 import {
   clearRefreshTokenCookie,
   clearSessionCookies,
   deleteSession,
+  getSession,
   getSessionId,
 } from "../../services/sessions.ts";
 import type { Context, ControllerSchema, JWTPayload } from "../../types.ts";
@@ -149,6 +151,11 @@ async function handlePostLogout(
   }
 
   const redirectUri = await resolvePostLogoutRedirect(context, params, audience);
+
+  const requestId = formData.get("request_id");
+  const sessionId = getSessionId(request);
+  const session = requestId && sessionId ? await getSession(context, sessionId) : null;
+  if (requestId && session?.sub) await releasePendingAuth(context, requestId, session.sub);
 
   await endCurrentSession(context, request, response);
 
