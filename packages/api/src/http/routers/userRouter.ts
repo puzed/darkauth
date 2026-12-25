@@ -135,6 +135,7 @@ import {
   postWebAuthnRegisterFinish,
   postWebAuthnRegisterStart,
 } from "../../controllers/user/webauthn.ts";
+import { patchWebAuthnCredential } from "../../controllers/user/webauthnRename.ts";
 import { getWellKnownJwks } from "../../controllers/user/wellKnownJwks.ts";
 import { getWellKnownOpenidConfiguration } from "../../controllers/user/wellKnownOpenid.ts";
 import { getWrappedDrk } from "../../controllers/user/wrappedDrk.ts";
@@ -454,6 +455,16 @@ export function createUserRouter(context: Context) {
 
       if (method === "GET" && pathname === "/webauthn/credentials") {
         return await getWebAuthnCredentials(context, request, response);
+      }
+
+      const webAuthnCredentialMatch = pathname.match(/^\/webauthn\/credentials\/([^/]+)$/);
+      if (method === "PATCH" && webAuthnCredentialMatch) {
+        return await patchWebAuthnCredential(
+          context,
+          request,
+          response,
+          decodeURIComponent(webAuthnCredentialMatch[1] || "")
+        );
       }
 
       const webAuthnCredentialRevokeMatch = pathname.match(

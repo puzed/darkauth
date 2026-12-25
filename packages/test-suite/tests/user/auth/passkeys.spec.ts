@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import { eq } from 'drizzle-orm'
 import { initOtp, verifyOtpSetup } from '@DarkAuth/api/src/models/otp.ts'
@@ -51,7 +52,7 @@ async function passwordSignIn(page: Page, openLogin = true) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page).toHaveURL(/\/apps/)
   await expect(page.getByRole('heading', { name: 'Your apps' })).toBeVisible()
-  return created.sub
+  return { sub: created.sub, user }
 }
 
 test('password sign-in works in a browser without WebAuthn', async ({ page }) => {
@@ -84,7 +85,8 @@ test.describe('Virtual authenticators', () => {
     { hasPrf: true, otp: false },
     { hasPrf: true, otp: true },
   ]) {
-    test(`passkey sign-in with a ${hasPrf ? 'PRF-capable' : 'sign-in-only'} authenticator${otp ? ' and OTP' : ''}`, async ({ page }) => {
+    test(`passkey sign-in with a ${hasPrf ? 'PRF-capable' : 'sign-in-only'} authenticator${otp ? ' and OTP' : ''}`, async ({ page, browser }) => {
+      test.setTimeout(60000)
       const cdp = await page.context().newCDPSession(page)
       await cdp.send('WebAuthn.enable')
       await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -99,11 +101,32 @@ test.describe('Virtual authenticators', () => {
           hasPrf,
         },
       })
-      const sub = await passwordSignIn(page)
+      if (otp) {
+        await page.addInitScript(() => {
+          const create = navigator.credentials.create.bind(navigator.credentials)
+          navigator.credentials.create = options => {
+            const extensions = options?.publicKey?.extensions
+            if (extensions?.prf) extensions.prf = {}
+            return create(options)
+          }
+        })
+      }
+      const { sub, user } = await passwordSignIn(page)
       await page.goto(browserUrl + '/security')
       await page.getByRole('button', { name: /Passkeys/i }).first().click()
       await page.getByRole('button', { name: 'Create passkey' }).click()
-      await expect(page.getByText(hasPrf ? /Passkey registered for sign-in and encryption unlock/ : /Passkey registered for sign-in\./)).toBeVisible()
+      const editor = page.getByRole('dialog')
+      await editor.getByLabel('Passkey name').fill('Work computer')
+      await editor.getByRole('button', { name: 'Create passkey' }).click()
+      await expect(page.getByText('Work computer', { exact: true })).toBeVisible()
+      if (otp) {
+        await page.getByRole('button', { name: 'Actions for Work computer' }).click()
+        await page.getByText('Rename', { exact: true }).click()
+        await editor.getByLabel('Passkey name').fill('Office computer')
+        await editor.getByRole('button', { name: 'Save name' }).click()
+        await page.getByRole('button', { name: 'Set up unlock with Office computer' }).click()
+      }
+      await expect(page.getByText(hasPrf ? /Signs you in and unlocks encrypted apps/ : /Signs you in only/)).toBeVisible()
       let backupCode: string | undefined
       if (otp) {
         const { secret } = await initOtp(servers.getContext(), 'user', sub)
@@ -125,6 +148,39 @@ test.describe('Virtual authenticators', () => {
       await expect(page.getByRole('heading', { name: 'Your apps' })).toBeVisible()
       const session = await page.request.get(servers.userUrl + '/api/user/session')
       expect(await session.json()).toMatchObject({ sub, keyState: hasPrf ? 'unlocked' : 'locked' })
+      if (hasPrf) return
+      const trusted = await browser.newPage()
+      try {
+        await trusted.goto(browserUrl + '/login')
+        await trusted.locator('input[type=email]').fill(user.email)
+        await trusted.locator('input[type=password]').fill(user.password)
+        await trusted.getByRole('button', { name: 'Sign in', exact: true }).click()
+        await expect(trusted.getByRole('heading', { name: 'Your apps' })).toBeVisible()
+        await trusted.goto(browserUrl + '/security')
+        await trusted.getByRole('button', { name: /Trusted browsers/i }).first().click()
+        await trusted.getByRole('button', { name: 'Trust this browser', exact: true }).click()
+        await expect(trusted.getByText('This browser is trusted', { exact: true })).toBeVisible()
+        await page.reload()
+        const created = page.waitForResponse(response =>
+          response.url().endsWith('/crypto/device-approvals') && response.request().method() === 'POST'
+        )
+        await page.getByRole('button', { name: 'Request approval' }).click()
+        const { approval } = await (await created).json()
+        const code = await page.getByText(/^\d{6}$/).innerText({ timeout: 5000 })
+        expect(approval.verification_code).toBe(code)
+        expect(approval.verification_code_hash).toBe(createHash('sha256').update(code).digest('base64url'))
+        await trusted.getByRole('button', { name: 'Refresh approvals' }).click()
+        await expect(trusted.getByText('Code ' + code, { exact: true })).toBeVisible()
+        await trusted.getByRole('button', { name: 'Approve', exact: true }).click()
+        await expect(page.getByRole('button', { name: 'Trust this browser and continue' })).toBeVisible({ timeout: 10000 })
+        await page.getByRole('button', { name: 'Continue', exact: true }).click()
+        await expect(page.getByRole('heading', { name: 'Encryption keys locked' })).toHaveCount(0)
+        await page.goto(browserUrl + '/security')
+        await page.getByRole('button', { name: /Trusted browsers/i }).first().click()
+        await expect(page.getByRole('button', { name: 'Trust this browser', exact: true })).toBeVisible()
+      } finally {
+        await trusted.close()
+      }
     })
   }
 })

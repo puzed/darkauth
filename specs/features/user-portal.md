@@ -39,7 +39,7 @@
 - Users can change or recover an OPAQUE password without exposing it to the server.
 - OTP setup verifies the authenticator before activation and supplies backup codes, which stay on screen until the user moves on. Required OTP cannot be bypassed by navigating away.
 - Recovery keys are shown only at creation and may be listed by metadata, added, used, or revoked.
-- WebAuthn credentials and passkey PRF unlock methods can be enrolled and revoked.
+- WebAuthn credentials and passkey PRF unlock methods can be enrolled and revoked. Revoking an individual PRF envelope leaves the passkey available for sign-in and allows the user to set up unlock again with the same credential.
 - Trusted devices can hold approved key envelopes and can be reviewed or revoked. Device approval requests are explicit and short-lived.
 - Active sign-ins are listed with browser, created, and last active times. Users can sign out any one of them or all others; signing out destroys that browser's session unlock.
 - Remembered app approvals are listed with scopes and organization and can be revoked.

@@ -1123,7 +1123,6 @@ class ApiService {
     authorizationRequestId?: string;
     clientId: string;
     stateHash: string;
-    verificationCodeHash: string;
   }): Promise<DeviceApprovalResponse> {
     const data = await this.request<
       | { approval?: DeviceApprovalResponse; request?: DeviceApprovalResponse }
@@ -1135,7 +1134,6 @@ class ApiService {
         authorization_request_id: request.authorizationRequestId,
         client_id: request.clientId,
         state_hash: request.stateHash,
-        verification_code_hash: request.verificationCodeHash,
       }),
     });
     const wrapped = data as { approval?: DeviceApprovalResponse; request?: DeviceApprovalResponse };
@@ -1372,6 +1370,17 @@ class ApiService {
       { credentials: WebAuthnCredentialResponse[] } | WebAuthnCredentialResponse[]
     >("/webauthn/credentials");
     return Array.isArray(data) ? data : data.credentials;
+  }
+
+  async renameWebAuthnCredential(
+    credentialId: string,
+    label: string
+  ): Promise<WebAuthnCredentialResponse> {
+    const { credential } = await this.request<{ credential: WebAuthnCredentialResponse }>(
+      `/webauthn/credentials/${encodeURIComponent(credentialId)}`,
+      { method: "PATCH", body: JSON.stringify({ label }) }
+    );
+    return credential;
   }
 
   async revokeWebAuthnCredential(credentialId: string): Promise<WebAuthnCredentialResponse> {

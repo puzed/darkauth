@@ -11,14 +11,17 @@ type SettingsSessionData = {
   sub: string;
   name?: string;
   email?: string;
+  signInEmail?: string | null;
   keyState?: KeyState;
   organizationSlug?: string;
 };
 
 function resolveKeyState(sessionData: SettingsSessionData): KeyState {
-  return sessionData.keyState === "unlocked" || loadUnlockedArk(sessionData.sub)
-    ? "unlocked"
-    : sessionData.keyState || "locked";
+  if (sessionData.keyState === "unlocked") return "unlocked";
+  const ark = loadUnlockedArk(sessionData.sub);
+  if (!ark) return sessionData.keyState || "locked";
+  ark.fill(0);
+  return "unlocked";
 }
 
 export default function SettingsSecurityView({
@@ -43,14 +46,19 @@ export default function SettingsSecurityView({
           title="Security"
           description="Manage how you sign in, unlock encrypted apps and recover this account."
         />
-        {keyState !== "unlocked" ? (
-          <KeyUnlockPanel
-            sub={sessionData.sub}
-            email={sessionData.email}
-            onUnlocked={(session) => setKeyState(session?.keyState || "unlocked")}
-          />
-        ) : null}
-        <SettingsSecurity sessionData={{ ...sessionData, keyState }} previewData={previewData} />
+        <SettingsSecurity
+          sessionData={{ ...sessionData, keyState }}
+          previewData={previewData}
+          unlockPanel={
+            keyState !== "unlocked" ? (
+              <KeyUnlockPanel
+                sub={sessionData.sub}
+                email={sessionData.signInEmail || sessionData.email}
+                onUnlocked={(session) => setKeyState(session?.keyState || "unlocked")}
+              />
+            ) : null
+          }
+        />
       </Page>
     </UserLayout>
   );

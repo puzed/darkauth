@@ -18,13 +18,6 @@
   border-radius: var(--da-radius-md);
 }
 
-.code {
-  font-family: var(--font-mono);
-  font-size: var(--da-font-xl);
-  letter-spacing: 0.15em;
-  text-align: center;
-}
-
 .actions {
   display: grid;
   gap: var(--da-space-2);
