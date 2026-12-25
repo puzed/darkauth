@@ -31,7 +31,7 @@ test.beforeEach(async ({ browserName, page }) => {
     const request = route.request()
     const response = await route.fetch({
       url: request.url().replace(browserUrl, servers.userUrl),
-      headers: { origin: servers.userUrl },
+      headers: { ...request.headers(), origin: servers.userUrl },
       maxRedirects: 0,
     })
     await route.fulfill({ response })
@@ -199,10 +199,25 @@ test('flexible organization MFA offers authenticator setup after password sign-i
   await page.locator('input[type=password]').fill(user.password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Complete multi-factor sign-in' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /verified passkey/i })).toBeVisible()
+  const hasWebAuthn = await page.evaluate(() => typeof PublicKeyCredential !== 'undefined' && !!navigator.credentials)
+  const passkey = page.getByRole('button', { name: /verified passkey/i })
+  if (hasWebAuthn) {
+    await expect(passkey).toBeVisible()
+  } else {
+    await expect(passkey).toHaveCount(0)
+    await expect(page.getByText('This browser does not support passkey sign-in.')).toBeVisible()
+  }
+  const setup = page.waitForResponse(response => response.url().endsWith('/otp/setup/init'))
   await page.getByRole('button', { name: 'Use an authenticator app' }).click()
   await expect(page).toHaveURL(/\/otp\/setup/)
-  await expect(page.getByPlaceholder('123456')).toBeVisible()
+  const setupResponse = await setup
+  expect(setupResponse.status()).toBe(200)
+  const { secret } = await setupResponse.json()
+  const { code } = totp(base32.decode(secret), Math.floor(Date.now() / 1000), 30, 6, 'sha1')
+  await page.getByPlaceholder('123456').fill(code)
+  await page.getByRole('button', { name: 'Verify', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Your apps' })).toBeVisible()
 })
 
 test('a verified sign-in-only passkey satisfies a phishing-resistant client', async ({ page, browserName }) => {
