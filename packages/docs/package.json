@@ -14,8 +14,8 @@
     "tidy": "astro check"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.43.3",
-    "astro": "^7.5.2",
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.5.3",
     "sharp": "^0.35.6",
     "upload-to-bunny": "^3.0.0"
   },

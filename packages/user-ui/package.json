@@ -20,7 +20,7 @@
     "@DarkAuth/branding": "workspace:*",
     "@DarkAuth/ui": "workspace:*",
     "jose": "^6.3.1",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.95.0",
     "opaque-ts": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -32,6 +32,6 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^6.0.3",
-    "vite": "^8.4.4"
+    "vite": "^8.4.5"
   }
 }
