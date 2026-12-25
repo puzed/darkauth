@@ -168,7 +168,7 @@ test.describe('Session Bound Unlock Cross Site', () => {
     await authorizeButton.waitFor({ state: 'visible', timeout: 30000 });
     await authorizeButton.click();
 
-    await notesPage.waitForURL((url) => url.toString().startsWith(notesUrl), { timeout: 30000 });
+    await notesPage.waitForURL((url) => url.origin === notesUrl, { timeout: 30000 });
     expect(await unlockHeading.isVisible().catch(() => false)).toBe(false);
     await Promise.race([
       newNoteButton.waitFor({ state: 'visible', timeout: 30000 }),
