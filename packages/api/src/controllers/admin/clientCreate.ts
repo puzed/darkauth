@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
+import { authenticationPolicyValues } from "../../db/schema.ts";
 
 import { ForbiddenError, ValidationError } from "../../errors.ts";
 import { parseClientScopeDefinitions } from "../../utils/clientScopes.ts";
@@ -101,6 +102,7 @@ export const CreateClientSchema = z.object({
   requireOrganizationSelection: z.boolean().optional().default(true),
   rememberConsent: z.boolean().optional().default(true),
   requireTwoFactor: z.boolean().optional().default(false),
+  authenticationPolicy: z.enum(authenticationPolicyValues).optional(),
   allowedJweAlgs: z.array(z.string()).optional().default([]),
   allowedJweEncs: z.array(z.string()).optional().default([]),
   redirectUris: z.array(z.string().url()).optional().default([]),
@@ -141,6 +143,7 @@ export const ClientResponseSchema = z.object({
   requireOrganizationSelection: z.boolean(),
   rememberConsent: z.boolean(),
   requireTwoFactor: z.boolean(),
+  authenticationPolicy: z.enum(authenticationPolicyValues),
   allowedJweAlgs: z.array(z.string()),
   allowedJweEncs: z.array(z.string()),
   redirectUris: z.array(z.string()),

@@ -5,6 +5,7 @@ import { opaqueLoginSessions } from "../../db/schema.ts";
 import { AppError, UnauthorizedError, ValidationError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { getCachedBody, withRateLimit } from "../../middleware/rateLimit.ts";
+import { authenticationRequirements, hasActiveUserOtp } from "../../models/authenticationPolicy.ts";
 import { isScimPasswordUnlockAllowed } from "../../models/scimPolicy.ts";
 import { getUserByOpaqueLoginIdentity } from "../../models/users.ts";
 import { signJWT } from "../../services/jwks.ts";
@@ -119,7 +120,7 @@ export const postOpaqueLoginFinish = withRateLimit("opaque", (body) => {
         return;
       }
 
-      const { getUserOrganizations, isUserOtpRequired } = await import("../../models/rbac.ts");
+      const { getUserOrganizations } = await import("../../models/rbac.ts");
       const organizations = await getUserOrganizations(context, user.sub);
       const activeMemberships = organizations.filter(
         (membership) => membership.status === "active"
@@ -128,7 +129,11 @@ export const postOpaqueLoginFinish = withRateLimit("opaque", (body) => {
         throw new AppError("Authentication not permitted", "USER_LOGIN_NOT_ALLOWED", 403);
       }
 
-      const otpRequired = await isUserOtpRequired(context, user.sub);
+      const otpRequired = authenticationRequirements(
+        activeMemberships,
+        await hasActiveUserOtp(context, user.sub),
+        { passwordVerified: true }
+      ).otpRequired;
 
       const sessionOrganization =
         activeMemberships.length === 1

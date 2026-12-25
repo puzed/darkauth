@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
+import { authenticationPolicyValues } from "../../db/schema.ts";
 import { ForbiddenError, UnauthorizedClientError, UnauthorizedError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { getClient } from "../../models/clients.ts";
@@ -27,6 +28,7 @@ const OrganizationSchema = z.object({
   slug: z.string(),
   name: z.string(),
   forceOtp: z.boolean(),
+  authenticationPolicy: z.enum(authenticationPolicyValues),
   membershipId: z.string().uuid(),
   status: z.string(),
 });

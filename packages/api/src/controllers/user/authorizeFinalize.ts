@@ -4,6 +4,7 @@ import { InvalidRequestError, NotFoundError, OAuthError } from "../../errors.ts"
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { withRateLimit } from "../../middleware/rateLimit.ts";
 import { createAuthCode } from "../../models/authCodes.ts";
+import { getAuthenticationRequirements } from "../../models/authenticationPolicy.ts";
 import { consumePendingAuth, getPendingAuth } from "../../models/authorize.ts";
 import { getClient } from "../../models/clients.ts";
 import { recordUserClientConsent, resolveSilentConsent } from "../../models/consents.ts";
@@ -101,7 +102,28 @@ export const postAuthorizeFinalize = withRateLimit("opaque")(
       }
 
       const client = await getClient(context, pendingRequest.clientId);
-      if (client?.requireTwoFactor && sessionData.otpVerified !== true) {
+      if (!client) throw new NotFoundError("Authorization client not found");
+      const requirements = await getAuthenticationRequirements(
+        context,
+        sessionData.sub,
+        sessionData,
+        client
+      );
+      if (
+        prompts.has("none") &&
+        (requirements.passkeyRequired ||
+          (requirements.otpRequired && sessionData.otpVerified !== true))
+      ) {
+        throw new OAuthError("login_required", "This app requires signing in again", 403);
+      }
+      if (requirements.passkeyRequired) {
+        throw new OAuthError(
+          "passkey_required",
+          "This app requires a passkey sign-in with user verification.",
+          403
+        );
+      }
+      if (requirements.otpRequired && sessionData.otpVerified !== true) {
         throw new OAuthError(
           "two_factor_required",
           "This app requires two-factor authentication. Return to the app and sign in again.",
@@ -109,15 +131,13 @@ export const postAuthorizeFinalize = withRateLimit("opaque")(
         );
       }
       if (parsed.automatic === "true") {
-        const consented =
-          client &&
-          (await resolveSilentConsent(context, client, {
-            userSub: sessionData.sub,
-            scope: pendingRequest.scope,
-            prompt: pendingRequest.prompt,
-            redirectUri: pendingRequest.redirectUri,
-            organizationId: pendingRequest.organizationId,
-          }));
+        const consented = await resolveSilentConsent(context, client, {
+          userSub: sessionData.sub,
+          scope: pendingRequest.scope,
+          prompt: pendingRequest.prompt,
+          redirectUri: pendingRequest.redirectUri,
+          organizationId: pendingRequest.organizationId,
+        });
         if (!consented) {
           throw new OAuthError("consent_required", "This request needs the user's approval");
         }
@@ -198,7 +218,7 @@ export const postAuthorizeFinalize = withRateLimit("opaque")(
         signInId: sessionData.signInId ?? null,
       });
 
-      if (client?.rememberConsent) {
+      if (client.rememberConsent) {
         await recordUserClientConsent(context, {
           userSub: sessionData.sub,
           clientId: consumedPendingRequest.clientId,

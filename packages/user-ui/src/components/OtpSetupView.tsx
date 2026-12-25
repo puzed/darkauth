@@ -1,5 +1,6 @@
 import { Page, PageHeader, Section } from "@DarkAuth/ui";
 import { useLocation } from "react-router";
+import { readClientAuthenticationRequirements } from "../services/authenticationPolicy";
 import AuthFrame from "./AuthFrame";
 import OtpFlow from "./OtpFlow";
 import SignedInAs from "./SignedInAs";
@@ -18,7 +19,13 @@ export default function OtpSetupView({
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const forced = params.get("forced") === "1";
-  const appName = params.get("require_two_factor") === "1" ? params.get("client_name") : null;
+  const client = readClientAuthenticationRequirements(params);
+  const appName =
+    client.requireTwoFactor ||
+    client.authenticationPolicy === "otp" ||
+    client.authenticationPolicy === "mfa"
+      ? params.get("client_name")
+      : null;
 
   if (forced) {
     return (

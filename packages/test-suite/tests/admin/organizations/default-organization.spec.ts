@@ -71,6 +71,33 @@ test.describe('Admin - Organizations', () => {
     await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
   });
 
+  test('shows and confirms the phishing-resistant organization policy', async ({ page }) => {
+    await ensureAdminDashboard(page, servers, adminCred);
+    await page.goto(`${servers.adminUrl}/organizations/${organization.id}`);
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    const policy = page.getByRole('combobox', { name: 'Authentication policy' });
+    await expect(policy).toHaveText('Default');
+    await policy.click();
+    await page.getByRole('option', { name: 'Phishing-resistant authentication' }).click();
+    await expect(policy).toHaveAccessibleDescription('Require a passkey with user verification.');
+    await expect(page.getByText('Ask members to create a passkey', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    const confirmation = page.getByRole('alertdialog', { name: 'Require phishing-resistant sign-in?' });
+    await expect(confirmation).toBeVisible();
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        response.url().endsWith(`/admin/organizations/${organization.id}`)
+    );
+    await confirmation.getByRole('button', { name: 'Apply policy' }).click();
+    const response = await saved;
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).organization.authenticationPolicy).toBe('phishing_resistant');
+    await page.reload();
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    await expect(policy).toHaveText('Phishing-resistant authentication');
+  });
+
   test('created organization exists via API', async () => {
     const adminSession = await getAdminSession(servers, adminCred);
     const res = await fetch(`${servers.adminUrl}/admin/organizations`, {

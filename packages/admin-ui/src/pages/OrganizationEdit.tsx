@@ -192,7 +192,11 @@ export default function OrganizationEdit() {
   const { organizationId = "" } = useParams<{ organizationId: string }>();
   const navigate = useNavigate();
   const confirm = useConfirm();
-  const [draft, setDraft] = useState<OrganizationDraft>({ name: "", slug: "", forceOtp: false });
+  const [draft, setDraft] = useState<OrganizationDraft>({
+    name: "",
+    slug: "",
+    authenticationPolicy: "default",
+  });
   const [submitting, setSubmitting] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editingMember, setEditingMember] = useState<OrganizationMember | null>(null);
@@ -222,7 +226,12 @@ export default function OrganizationEdit() {
   const saved = data?.organization;
 
   useEffect(() => {
-    if (saved) setDraft({ name: saved.name, slug: saved.slug, forceOtp: saved.forceOtp });
+    if (saved)
+      setDraft({
+        name: saved.name,
+        slug: saved.slug,
+        authenticationPolicy: saved.authenticationPolicy,
+      });
   }, [saved]);
 
   if (!data) return <PageStatus title="Organization" back={back} error={error} onRetry={reload} />;
@@ -236,14 +245,27 @@ export default function OrganizationEdit() {
     return succeeded;
   };
 
-  const save = (event: FormEvent<HTMLFormElement>) => {
+  const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void run(
+    const authenticationPolicy =
+      draft.authenticationPolicy === organization.authenticationPolicy
+        ? undefined
+        : draft.authenticationPolicy;
+    if (authenticationPolicy === "phishing_resistant") {
+      const confirmed = await confirm({
+        title: "Require phishing-resistant sign-in?",
+        description:
+          "Members need a passkey with user verification to sign in. Confirm they can use one before applying this policy.",
+        confirmLabel: "Apply policy",
+      });
+      if (!confirmed) return;
+    }
+    await run(
       () =>
         adminApiService.updateOrganization(organizationId, {
           name: draft.name.trim(),
           slug: draft.slug.trim() || undefined,
-          forceOtp: draft.forceOtp,
+          authenticationPolicy,
         }),
       "Organization saved",
       "Unable to save organization"

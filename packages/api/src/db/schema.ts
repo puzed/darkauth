@@ -35,6 +35,10 @@ export const bytea = customType<{
   },
 });
 
+export const authenticationPolicyValues = ["default", "otp", "mfa", "phishing_resistant"] as const;
+export type AuthenticationPolicy = (typeof authenticationPolicyValues)[number];
+export const authenticationPolicyEnum = pgEnum("authentication_policy", authenticationPolicyValues);
+
 export const clientTypeEnum = pgEnum("client_type", ["public", "confidential"]);
 export const tokenEndpointAuthMethodEnum = pgEnum("token_endpoint_auth_method", [
   "none",
@@ -108,6 +112,9 @@ export const clients = pgTable("clients", {
   requireOrganizationSelection: boolean("require_organization_selection").default(true).notNull(),
   rememberConsent: boolean("remember_consent").default(true).notNull(),
   requireTwoFactor: boolean("require_two_factor").default(false).notNull(),
+  authenticationPolicy: authenticationPolicyEnum("authentication_policy")
+    .default("default")
+    .notNull(),
   allowedJweAlgs: text("allowed_jwe_algs").array().default([]).notNull(),
   allowedJweEncs: text("allowed_jwe_encs").array().default([]).notNull(),
   redirectUris: text("redirect_uris").array().default([]).notNull(),
@@ -835,6 +842,9 @@ export const organizations = pgTable("organizations", {
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
   forceOtp: boolean("force_otp").default(false).notNull(),
+  authenticationPolicy: authenticationPolicyEnum("authentication_policy")
+    .default("default")
+    .notNull(),
   createdByUserSub: text("created_by_user_sub").references(() => users.sub, {
     onDelete: "set null",
   }),

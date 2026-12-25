@@ -375,6 +375,19 @@ export default function OrganizationDetail({
     );
   };
 
+  const describeAuthenticationPolicy = (current: UserOrganization) => {
+    switch (current.authenticationPolicy) {
+      case "phishing_resistant":
+        return "Passkey with user verification required";
+      case "mfa":
+        return "Multi-factor authentication required";
+      case "otp":
+        return "Authenticator code required";
+      default:
+        return current.forceOtp ? "Authenticator code required" : "Default";
+    }
+  };
+
   const renderSettings = (current: UserOrganization) => (
     <>
       <Section title="Details">
@@ -382,8 +395,8 @@ export default function OrganizationDetail({
           items={[
             { label: "Slug", value: current.slug },
             {
-              label: "Two-factor authentication",
-              value: current.forceOtp ? "Required for every member" : "Optional",
+              label: "Authentication policy",
+              value: describeAuthenticationPolicy(current),
             },
           ]}
         />

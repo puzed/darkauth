@@ -7,9 +7,11 @@ DarkAuth supports TOTP MFA for user accounts. TOTP is the six-digit code flow us
 
 ## When MFA is required
 
-MFA can be required by policy. For regular users, DarkAuth can require OTP when any active organization membership has an OTP requirement. Admins can also configure and manage OTP state for users who need help.
+Your organization or an app may ask for multi-factor authentication. You can use a passkey that verifies you with a device PIN, fingerprint or face. You can also use your DarkAuth password and an authenticator code.
 
-If MFA is required and the user has not finished setup, DarkAuth sends them through setup before allowing the protected action to continue. If MFA is already configured, DarkAuth asks for a code.
+If phishing-resistant sign-in is required, you must use a verified passkey. If an authenticator code is specifically required, you still need a code. Both requirements can apply together.
+
+A passkey can work for sign-in even when it cannot unlock encrypted apps. After sign-in, use another trusted browser or an available local unlock method to access encrypted data. Only enter your password on your own DarkAuth site.
 
 ## Setup flow
 

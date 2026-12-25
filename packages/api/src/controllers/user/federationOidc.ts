@@ -4,6 +4,7 @@ import { decodeProtectedHeader, importJWK, type JWK, type JWTPayload, jwtVerify 
 import { z } from "zod/v4";
 import { UnauthorizedError, ValidationError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
+import { authenticationRequirements, hasActiveUserOtp } from "../../models/authenticationPolicy.ts";
 import {
   consumeOidcCallbackState,
   createOidcCallbackState,
@@ -156,7 +157,7 @@ export async function getFederationCallback(
     const user = await getUserBySub(context, resolved.userSub);
     if (!user) throw new UnauthorizedError("Federation account is not linked");
 
-    const { getUserOrganizations, isUserOtpRequired } = await import("../../models/rbac.ts");
+    const { getUserOrganizations } = await import("../../models/rbac.ts");
     const activeMemberships = (await getUserOrganizations(context, user.sub)).filter(
       (membership) => membership.status === "active"
     );
@@ -172,7 +173,11 @@ export async function getFederationCallback(
       organizationSlug: sessionMembership.slug,
       clientId: stateRow.clientId || (await getUserClientId(context)),
       keyState: "locked",
-      otpRequired: await isUserOtpRequired(context, user.sub),
+      otpRequired: authenticationRequirements(
+        activeMemberships,
+        await hasActiveUserOtp(context, user.sub),
+        {}
+      ).otpRequired,
       otpVerified: false,
       ...newSignInData(request),
     });

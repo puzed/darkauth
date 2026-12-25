@@ -2,9 +2,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
 import { ForbiddenError, InvalidRequestError, UnauthorizedError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
+import { getAuthenticationRequirements } from "../../models/authenticationPolicy.ts";
 import { getClient } from "../../models/clients.ts";
 import { getOrganizationForUser } from "../../models/organizations.ts";
-import { isUserOtpRequired } from "../../models/rbac.ts";
 import { getUserBySub } from "../../models/users.ts";
 import { getClientIp, logAuditEvent } from "../../services/audit.ts";
 import {
@@ -107,7 +107,7 @@ export async function getSession(
 
   const user = sessionData.sub ? await getUserBySub(context, sessionData.sub) : null;
   const resetRequired = !!user?.passwordResetRequired;
-  const otpRequired = await isUserOtpRequired(context, sessionData.sub);
+  const requirements = await getAuthenticationRequirements(context, sessionData.sub, sessionData);
 
   const sessionInfo = {
     sub: sessionData.sub,
@@ -120,7 +120,9 @@ export async function getSession(
     signInEmail: user?.opaqueLoginIdentity || user?.email || sessionData.email || null,
     authenticated: true,
     passwordResetRequired: resetRequired,
-    otpRequired,
+    ...requirements,
+    passkeyUserVerified: sessionData.passkeyUserVerified === true,
+    passwordVerified: sessionData.passwordVerified === true,
     otpVerified: !!sessionData.otpVerified,
     keyState:
       sessionData.keyState === "unlocked" || sessionData.keyState === "setup_required"
@@ -182,7 +184,8 @@ export async function postSessionOrganization(
     ...sessionData,
     organizationId: organization.organizationId,
     organizationSlug: organization.slug || undefined,
-    otpRequired: await isUserOtpRequired(context, sessionData.sub),
+    otpRequired: (await getAuthenticationRequirements(context, sessionData.sub, sessionData))
+      .otpRequired,
     otpVerified: sessionData.otpVerified === true,
   };
   await updateSession(context, sessionId, nextSessionData);
@@ -230,6 +233,10 @@ const Resp = z.object({
   pendingEmailSetAt: z.string().nullable().optional(),
   signInEmail: z.string().nullable().optional(),
   otpRequired: z.boolean().optional(),
+  passkeyRequired: z.boolean().optional(),
+  mfaRequired: z.boolean().optional(),
+  passkeyUserVerified: z.boolean().optional(),
+  passwordVerified: z.boolean().optional(),
   otpVerified: z.boolean().optional(),
   keyState: z.enum(["locked", "unlocked", "setup_required"]).optional(),
   organizationId: z.string().optional(),

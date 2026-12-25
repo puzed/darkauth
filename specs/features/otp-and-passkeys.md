@@ -14,7 +14,12 @@
 
 - Global OTP enablement gates OTP behavior.
 - Admin OTP requirement is controlled by the admin OTP policy.
-- User OTP is required when the user has an active authenticator, or when any active membership belongs to an organization with `force_otp = true`. `isUserOtpRequired` in `packages/api/src/models/rbac.ts` is the single source of this decision.
+- The server combines every active organization policy with the requesting client policy at authorization, token exchange, refresh and organization grants. Portal requests apply organization and user requirements independently of clients. The decision lives in `models/authenticationPolicy.ts`.
+- `default` preserves existing user requirements, including active OTP enrollment. `otp` always requires an OTP or a valid backup code, including after verified passkey sign-in.
+- `mfa` accepts a password plus completed OTP or a WebAuthn sign-in with user verification. An upstream identity alone or an assertion without user verification does not establish MFA. `phishing_resistant` always requires a WebAuthn sign-in with user verification.
+- Organizations choosing MFA or phishing-resistant authentication accept a verified passkey in place of an enrolled authenticator unless another policy mandates OTP. Client policy alone never relaxes portal requirements. An OTP mandate and a verified-passkey mandate together require both.
+- Only a verified sign-in assertion establishes passkey user verification for the sign-in. Registration flags, PRF, encryption unlock, browser trust and client-provided hints cannot establish this evidence. A missing assertion flag counts as unverified.
+- The server re-evaluates policy on protected requests. Existing access tokens retain their original expiry.
 - An authenticator that was never verified does not create a requirement.
 - The requirement applies equally to password, passkey, and federated login, and is evaluated on every request, so it also covers sessions created before the authenticator was enabled.
 - `organizations.force_otp` defaults to `false`, including for the default organization. It can be changed through organization administration.
@@ -33,14 +38,14 @@
 - Refresh grants, including first-party cookie refresh for the client, and `POST /token/organization` return `invalid_grant` when the sign-in never completed OTP. Turning the setting on therefore ends existing single-factor app sessions at their next refresh; access tokens already issued last until they expire.
 - Client-credentials grants have no user and are unaffected.
 - Pending authorization requests for these clients last 15 minutes instead of 5, so a first-time user can install an authenticator and save backup codes.
-- Once a user has an active authenticator, the user OTP policy above asks for it at every sign-in, not only for that client.
+- `authentication_policy` conveys the client policy to the sign-in UI. The server resolves its own policy from storage. Missing verified passkey evidence results in `passkey_required` at interactive approval and `login_required` during silent authorization.
 
 ## Passkey Authentication
 
 - Passkey registration requires an authenticated user session. Login is discoverable and does not require an email or username before the WebAuthn ceremony.
 - Challenges are short-lived, server-stored, and consumed only by the matching registration, login, or scoped PRF ceremony.
 - Registration and authentication validate expected origin, RP ID, challenge, credential public key, and signature counter.
-- WebAuthn requests set user verification to `preferred`, and server verification uses `requireUserVerification: false`. User verification is recorded when supplied but is not required for a valid DarkAuth passkey ceremony.
+- Ordinary sign-in prefers user verification. A verified sign-in request sets user verification to `required` and records that requirement on the server challenge. The verifier checks the assertion against that challenge.
 - Credentials record transports, counters, backup eligibility/state, observed user verification, PRF support, label, use time, and revocation state. A revoked credential cannot sign in.
 - Successful passkey login creates normal user session and refresh cookies and evaluates email/account, OTP, and SCIM policy just like password login.
 

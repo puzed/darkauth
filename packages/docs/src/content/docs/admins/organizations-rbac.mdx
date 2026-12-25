@@ -32,10 +32,16 @@ Admins can:
 - Assign member roles.
 - Create roles.
 - Map permissions to roles.
-- Configure whether organization policy requires OTP.
+- Choose the organization’s authentication policy. It applies to all active members, even when they select another organization.
 - Inspect membership and permission state through list pages.
 
 Mutating organization and RBAC endpoints require a write admin role.
+
+## Rolling out verified passkeys
+
+Start with **Multi-factor authentication** so members can still use a password and code while enrolling a passkey in Security. Test sign-in on another browser, register a backup passkey and check how new members will enroll before requiring **Phishing-resistant authentication**. Members without a suitable passkey will need help from an administrator. Resetting OTP cannot satisfy a passkey requirement.
+
+Under either of these two organization policies, a verified passkey can replace an enrolled authenticator code. An explicit code requirement from any active organization or the application still applies. **Default** keeps existing account protections. Organizations that already required OTP retain **Authenticator code required** after upgrade.
 
 ## Designing permissions
 

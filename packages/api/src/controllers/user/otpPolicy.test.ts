@@ -18,9 +18,9 @@ import {
   users,
 } from "../../db/schema.ts";
 import { createAuthCode } from "../../models/authCodes.ts";
+import { getAuthenticationRequirements } from "../../models/authenticationPolicy.ts";
 import { createClient } from "../../models/clients.ts";
 import { initOtp, verifyOtpCode, verifyOtpSetup } from "../../models/otp.ts";
-import { isUserOtpRequired } from "../../models/rbac.ts";
 import { generateEdDSAKeyPair, storeKeyPair } from "../../services/jwks.ts";
 import { createSession, requireSession } from "../../services/sessions.ts";
 import type { Context, SessionData } from "../../types.ts";
@@ -224,20 +224,35 @@ async function exchangeCode(signInId: string) {
 }
 
 test("only an active authenticator or a forcing organization requires user OTP", async () => {
-  assert.equal(await isUserOtpRequired(context, USER), false);
+  assert.equal(
+    (await getAuthenticationRequirements(context, USER, { passwordVerified: true })).otpRequired,
+    false
+  );
 
   await enroll("admin", USER);
-  assert.equal(await isUserOtpRequired(context, USER), false);
+  assert.equal(
+    (await getAuthenticationRequirements(context, USER, { passwordVerified: true })).otpRequired,
+    false
+  );
 
   const { secret } = await initOtp(context, "user", USER);
-  assert.equal(await isUserOtpRequired(context, USER), false);
+  assert.equal(
+    (await getAuthenticationRequirements(context, USER, { passwordVerified: true })).otpRequired,
+    false
+  );
 
   await verifyOtpSetup(context, "user", USER, currentCode(secret));
-  assert.equal(await isUserOtpRequired(context, USER), true);
+  assert.equal(
+    (await getAuthenticationRequirements(context, USER, { passwordVerified: true })).otpRequired,
+    true
+  );
 
   await context.db.delete(otpConfigs);
   await context.db.update(organizations).set({ forceOtp: true });
-  assert.equal(await isUserOtpRequired(context, USER), true);
+  assert.equal(
+    (await getAuthenticationRequirements(context, USER, { passwordVerified: true })).otpRequired,
+    true
+  );
 });
 
 test("an enrolled user cannot use a password-only session until a code is verified", async () => {
@@ -295,7 +310,10 @@ test("replacement keeps the old authenticator until the new one is verified", as
   const init = await call(postOtpSetupInit, { url: "/otp/setup/init", sessionId });
   const newSecret = init.json.secret as string;
 
-  assert.equal(await isUserOtpRequired(context, USER), true);
+  assert.equal(
+    (await getAuthenticationRequirements(context, USER, { passwordVerified: true })).otpRequired,
+    true
+  );
   assert.deepEqual(await verifyOtpCode(context, "user", USER, backupCodes[0] as string), {
     success: true,
   });
@@ -455,4 +473,60 @@ test("a password-only admin session cannot replace an active authenticator", asy
     body: { code: currentCode(reset.json.secret as string) },
   });
   assert.equal(verify.json.success, true);
+});
+
+test("flexible organization MFA accepts verified passkeys or password plus OTP", async () => {
+  await context.db.update(organizations).set({ authenticationPolicy: "mfa" });
+  const password = await signIn({ passwordVerified: true });
+  await assert.rejects(accessProtected(password.sessionId), otpRequired);
+  const session = await call(getSession, { url: "/session", sessionId: password.sessionId });
+  assert.equal(session.json.mfaRequired, true);
+  assert.equal(session.json.passkeyRequired, false);
+  const secondFactor = await signIn({ passwordVerified: true, otpVerified: true });
+  assert.equal((await accessProtected(secondFactor.sessionId)).sub, USER);
+  const onlyOtp = await signIn({ otpVerified: true });
+  await assert.rejects(accessProtected(onlyOtp.sessionId), /Verified passkey required/);
+  await enroll();
+  const passkey = await signIn({ passkeyUserVerified: true });
+  assert.equal((await accessProtected(passkey.sessionId)).sub, USER);
+  const info = await call(getSession, { url: "/session", sessionId: passkey.sessionId });
+  assert.equal(info.json.otpRequired, false);
+  assert.equal(info.json.otpVerified, false);
+  assert.equal(info.json.passkeyUserVerified, true);
+});
+
+test("policies compose across active memberships and respond to changes during a session", async () => {
+  const { sessionId } = await signIn({
+    passwordVerified: true,
+    otpVerified: true,
+    keyState: "unlocked",
+  });
+  assert.equal((await accessProtected(sessionId)).sub, USER);
+  await context.db.update(organizations).set({ authenticationPolicy: "phishing_resistant" });
+  await assert.rejects(accessProtected(sessionId), /Verified passkey required/);
+  const info = await call(getSession, { url: "/session", sessionId });
+  assert.equal(info.json.passkeyRequired, true);
+  const uv = await signIn({ passkeyUserVerified: true });
+  assert.equal((await accessProtected(uv.sessionId)).sub, USER);
+  const [strict] = await context.db
+    .insert(organizations)
+    .values({ slug: "strict", name: "Strict", forceOtp: true })
+    .returning();
+  assert.ok(strict);
+  await context.db
+    .insert(organizationMembers)
+    .values({ userSub: USER, organizationId: strict.id, status: "active" });
+  await assert.rejects(accessProtected(uv.sessionId), otpRequired);
+  const both = await signIn({ passkeyUserVerified: true, otpVerified: true });
+  assert.equal((await accessProtected(both.sessionId)).sub, USER);
+  await context.db
+    .delete(organizationMembers)
+    .where(eq(organizationMembers.organizationId, strict.id));
+  assert.equal((await accessProtected(uv.sessionId)).sub, USER);
+});
+
+test("default policies preserve personal OTP even with a verified passkey", async () => {
+  await enroll();
+  const { sessionId } = await signIn({ passkeyUserVerified: true });
+  await assert.rejects(accessProtected(sessionId), otpRequired);
 });

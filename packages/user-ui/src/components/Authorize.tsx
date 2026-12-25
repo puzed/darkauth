@@ -275,7 +275,7 @@ export default function Authorize({
   );
 
   const returnRequestToApp = async (
-    error: "invalid_request" | "interaction_required" | "consent_required"
+    error: "invalid_request" | "interaction_required" | "consent_required" | "login_required"
   ) => {
     const url = new URL(window.location.href);
     const clientId = url.searchParams.get("client_id") || authRequest.clientId || "";
@@ -471,6 +471,9 @@ export default function Authorize({
       window.location.href = authResponse.redirectUrl;
       return true;
     } catch (error) {
+      if (silentRequest && error instanceof Error && error.message === "login_required") {
+        if (await returnRequestToApp("login_required")) return true;
+      }
       if (auto && error instanceof Error && error.message === "consent_required") {
         return silentRequest && (await returnRequestToApp("consent_required"));
       }

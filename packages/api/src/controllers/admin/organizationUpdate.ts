@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
+import { authenticationPolicyValues } from "../../db/schema.ts";
 import { ForbiddenError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { updateOrganizationAdmin } from "../../models/rbacAdmin.ts";
@@ -13,9 +14,14 @@ const RequestSchema = z
     name: z.string().min(1).optional(),
     slug: z.string().min(1).optional(),
     forceOtp: z.boolean().optional(),
+    authenticationPolicy: z.enum(authenticationPolicyValues).optional(),
   })
   .refine(
-    (data) => data.name !== undefined || data.slug !== undefined || data.forceOtp !== undefined,
+    (data) =>
+      data.name !== undefined ||
+      data.slug !== undefined ||
+      data.forceOtp !== undefined ||
+      data.authenticationPolicy !== undefined,
     {
       message: "Provide at least one field",
     }
@@ -27,6 +33,7 @@ const ResponseSchema = z.object({
     slug: z.string(),
     name: z.string(),
     forceOtp: z.boolean(),
+    authenticationPolicy: z.enum(authenticationPolicyValues),
   }),
 });
 

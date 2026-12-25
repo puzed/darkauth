@@ -23,7 +23,7 @@
 - Users with `darkauth.org:manage` can invite members, assign exposed roles, remove members or roles, delete the organization, and manage Enterprise Connections.
 - Users without management permission do not receive protected member details. The page shows them the member count and their own roles, offers Leave, and hides every management control.
 - Leave, removal, and deletion preserve the last-active-organization and last-manager invariants.
-- Organization `forceOtp` is visible in organization security status and is enforced when that organization becomes active.
+- Organization security status shows the sign-in policy. All active memberships contribute requirements.
 
 ## Profile
 

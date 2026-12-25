@@ -8,6 +8,7 @@ import {
   useLocation,
   useNavigate,
 } from "react-router";
+import AuthenticationGate from "./components/AuthenticationGate";
 import Authorize from "./components/Authorize";
 import ChangePasswordView from "./components/ChangePasswordView";
 import Dashboard from "./components/Dashboard";
@@ -26,13 +27,19 @@ import { UserPortalProvider } from "./components/UserPortalContext";
 import VerifyEmailView from "./components/VerifyEmailView";
 import { useBranding } from "./hooks/useBranding";
 import apiService, { type UserOrganization } from "./services/api";
+import {
+  type AuthenticationEvidence,
+  authenticationStep,
+  type ClientAuthenticationRequirements,
+  readClientAuthenticationRequirements,
+} from "./services/authenticationPolicy";
 import { clearAllDrk } from "./services/drkStorage";
 import { logger } from "./services/logger";
-import { otpSetupPath, otpVerifyPath } from "./services/otpNavigation";
+import { otpVerifyPath } from "./services/otpNavigation";
 import { clearPendingPasskeyUnlock, clearPendingUnlock } from "./services/pendingUnlock";
 import { clearAllUnlockedArks } from "./services/unlockedArk";
 
-interface SessionData {
+interface SessionData extends AuthenticationEvidence {
   sub: string;
   name?: string;
   email?: string;
@@ -47,7 +54,7 @@ interface SessionData {
   organizationSlug?: string;
 }
 
-interface AuthRequest {
+interface AuthRequest extends ClientAuthenticationRequirements {
   requestId: string;
   clientName: string;
   scopes: string[];
@@ -63,7 +70,6 @@ interface AuthRequest {
   zkPub?: string;
   organizationId?: string;
   autoFinalize?: boolean;
-  requireTwoFactor?: boolean;
   prompt?: string;
 }
 
@@ -100,6 +106,9 @@ function AppContent() {
     }
   }, [normalizedSearch]);
   const hasPendingRequest = !!pendingRequestId;
+  const clientAuthentication = readClientAuthenticationRequirements(
+    new URLSearchParams(hasPendingRequest ? normalizedSearch : "")
+  );
 
   const appendSearch = useCallback(
     (path: string) =>
@@ -110,19 +119,23 @@ function AppContent() {
   const initializeApp = useCallback(async () => {
     try {
       const session = await apiService.getSession();
-      if (session.authenticated) {
+      if (session.authenticated && session.sub) {
         setSessionData({
-          sub: session.sub as string,
+          sub: session.sub,
           name: session.name,
           email: session.email,
-          passwordResetRequired: !!session.passwordResetRequired,
+          signInEmail: session.signInEmail,
+          passwordResetRequired: session.passwordResetRequired,
           keyState: session.keyState || "locked",
           organizationId: session.organizationId,
           organizationSlug: session.organizationSlug,
+          otpRequired: session.otpRequired,
+          otpVerified: session.otpVerified,
+          mfaRequired: session.mfaRequired,
+          passkeyRequired: session.passkeyRequired,
+          passkeyUserVerified: session.passkeyUserVerified,
+          passwordVerified: session.passwordVerified,
         });
-        try {
-          await apiService.getOtpStatus();
-        } catch {}
       } else {
         clearAllUnlockedArks();
       }
@@ -178,7 +191,7 @@ function AppContent() {
     const zkPub = params.get("zk_pub") || undefined;
     const organizationId = params.get("organization_id") || undefined;
     const autoFinalize = params.get("auto_finalize") === "1";
-    const requireTwoFactor = params.get("require_two_factor") === "1";
+    const { authenticationPolicy, requireTwoFactor } = readClientAuthenticationRequirements(params);
     const prompt = params.get("prompt") || undefined;
     setAuthRequest((current) => {
       if (
@@ -198,6 +211,7 @@ function AppContent() {
         current.zkPub === zkPub &&
         current.organizationId === organizationId &&
         current.autoFinalize === autoFinalize &&
+        current.authenticationPolicy === authenticationPolicy &&
         current.requireTwoFactor === requireTwoFactor &&
         current.prompt === prompt &&
         current.scopes.join(" ") === scopes.join(" ")
@@ -220,6 +234,7 @@ function AppContent() {
         zkPub,
         organizationId,
         autoFinalize,
+        authenticationPolicy,
         requireTwoFactor,
         prompt,
       };
@@ -459,13 +474,17 @@ function AppContent() {
     );
   };
 
+  const signInMethod = location.state?.signInMethod;
   const handleLogin = (userData: SessionData) => {
     setSessionData(userData);
     if (authRequest?.requestId) {
       setReauthenticatedRequestId(authRequest.requestId);
       writeReauthenticatedRequestId(authRequest.requestId);
     }
-    if (hasPendingRequest || authRequest) {
+    const step = authenticationStep(clientAuthentication, userData);
+    if (signInMethod === "password" && (step === "mfa" || step === "otp")) {
+      navigate(otpVerifyPath(hasPendingRequest ? normalizedSearch : ""), { replace: true });
+    } else if (hasPendingRequest || authRequest) {
       navigate(appendSearch("/authorize"));
     } else {
       navigate("/apps");
@@ -481,14 +500,17 @@ function AppContent() {
     }
   };
 
-  const handleLogout = async () => {
+  const signOut = async (signInMethod?: "verifiedPasskey" | "password") => {
     clearPendingUnlock();
     clearAllDrk();
     clearAllUnlockedArks();
     try {
       await apiService.logout(pendingRequestId);
       setSessionData(null);
-      navigate(hasPendingRequest ? appendSearch("/login") : "/login");
+      navigate(hasPendingRequest ? appendSearch("/login") : "/login", {
+        replace: true,
+        state: signInMethod ? { signInMethod } : null,
+      });
     } catch (error) {
       logger.error(error, "Logout failed");
       toast({
@@ -498,6 +520,15 @@ function AppContent() {
       });
     }
   };
+  const handleLogout = () => void signOut();
+  const gateProps = {
+    sessionData,
+    onLogout: handleLogout,
+    onPasskeySignIn: () => void signOut("verifiedPasskey"),
+    onPasswordSignIn: () => void signOut("password"),
+  };
+  const clientRequiresPasskey = clientAuthentication.authenticationPolicy === "phishing_resistant";
+
   return (
     <UserPortalProvider value={userPortalContext}>
       <Routes>
@@ -528,6 +559,13 @@ function AppContent() {
             ) : (
               <LoginView
                 onLogin={handleLogin}
+                clientAuthentication={clientAuthentication}
+                signInMethod={clientRequiresPasskey ? "verifiedPasskey" : signInMethod}
+                onChooseOtherMethod={
+                  !clientRequiresPasskey && signInMethod
+                    ? () => navigate(appendSearch("/login"), { replace: true, state: null })
+                    : undefined
+                }
                 onSwitchToRegister={() => navigate(appendSearch("/signup"))}
               />
             )
@@ -562,7 +600,9 @@ function AppContent() {
             ) : !sessionData ? (
               <Navigate to={appendSearch("/login")} replace />
             ) : (
-              <OtpSetupView sessionData={sessionData} onLogout={handleLogout} />
+              <AuthenticationGate {...gateProps} client={clientAuthentication} inOtpFlow>
+                <OtpSetupView sessionData={sessionData} onLogout={handleLogout} />
+              </AuthenticationGate>
             )
           }
         />
@@ -576,7 +616,9 @@ function AppContent() {
             ) : !sessionData ? (
               <Navigate to={appendSearch("/login")} replace />
             ) : (
-              <OtpVerifyView sessionData={sessionData} onLogout={handleLogout} />
+              <AuthenticationGate {...gateProps} client={clientAuthentication} inOtpFlow>
+                <OtpVerifyView sessionData={sessionData} onLogout={handleLogout} />
+              </AuthenticationGate>
             )
           }
         />
@@ -596,13 +638,13 @@ function AppContent() {
             ) : reauthenticationRequired ? (
               <Navigate to={appendSearch("/login")} replace />
             ) : (
-              <OtpGate required={authRequest.requireTwoFactor}>
+              <AuthenticationGate {...gateProps} client={authRequest}>
                 <Authorize
                   authRequest={authRequest}
                   sessionData={sessionData}
                   onLogout={handleLogout}
                 />
-              </OtpGate>
+              </AuthenticationGate>
             )
           }
         />
@@ -616,13 +658,13 @@ function AppContent() {
             ) : sessionData.passwordResetRequired ? (
               <Navigate to="/security/password" replace />
             ) : (
-              <OtpGate>
+              <AuthenticationGate {...gateProps}>
                 <SwitchOrg
                   sessionData={sessionData}
                   onLogout={handleLogout}
                   onOrganizationChanged={updateSessionOrganization}
                 />
-              </OtpGate>
+              </AuthenticationGate>
             )
           }
         />
@@ -638,9 +680,9 @@ function AppContent() {
             ) : hasPendingRequest || authRequest ? (
               <Navigate to={appendSearch("/authorize")} replace />
             ) : (
-              <OtpGate>
+              <AuthenticationGate {...gateProps}>
                 <Dashboard sessionData={sessionData} onLogout={handleLogout} />
-              </OtpGate>
+              </AuthenticationGate>
             )
           }
         />
@@ -653,9 +695,9 @@ function AppContent() {
             ) : !sessionData ? (
               <Navigate to="/login" replace />
             ) : (
-              <OtpGate>
+              <AuthenticationGate {...gateProps}>
                 <SettingsSecurityView sessionData={sessionData} onLogout={handleLogout} />
-              </OtpGate>
+              </AuthenticationGate>
             )
           }
         />
@@ -668,13 +710,13 @@ function AppContent() {
             ) : !sessionData ? (
               <Navigate to="/login" replace />
             ) : (
-              <OtpGate>
+              <AuthenticationGate {...gateProps}>
                 <Profile
                   sessionData={sessionData}
                   onLogout={handleLogout}
                   onProfileChanged={updateSessionProfile}
                 />
-              </OtpGate>
+              </AuthenticationGate>
             )
           }
         />
@@ -686,13 +728,13 @@ function AppContent() {
             ) : !sessionData ? (
               <Navigate to="/login" replace />
             ) : (
-              <OtpGate>
+              <AuthenticationGate {...gateProps}>
                 <OrganizationDetail
                   sessionData={sessionData}
                   onLogout={handleLogout}
                   onOrganizationChanged={updateSessionOrganization}
                 />
-              </OtpGate>
+              </AuthenticationGate>
             )
           }
         />
@@ -704,9 +746,9 @@ function AppContent() {
             ) : !sessionData ? (
               <Navigate to="/login" replace />
             ) : (
-              <OtpGate>
+              <AuthenticationGate {...gateProps}>
                 <ChangePasswordView sessionData={sessionData} onLogout={handleLogout} />
-              </OtpGate>
+              </AuthenticationGate>
             )
           }
         />
@@ -716,39 +758,6 @@ function AppContent() {
       </Routes>
     </UserPortalProvider>
   );
-}
-
-function OtpGate({ children, required }: { children: React.ReactNode; required?: boolean }) {
-  const [ready, setReady] = useState(false);
-  const [redirect, setRedirect] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      let session: Awaited<ReturnType<typeof apiService.getSession>> | null = null;
-      let status: Awaited<ReturnType<typeof apiService.getOtpStatus>> | null = null;
-      try {
-        session = await apiService.getSession();
-      } catch {}
-      try {
-        status = await apiService.getOtpStatus();
-      } catch {}
-      const otpRequired = !!required || !!session?.otpRequired || !!status?.required;
-      const otpVerified = !!session?.otpVerified;
-      if (!cancelled && otpRequired && !otpVerified) {
-        const search = window.location.search;
-        setRedirect(status && !status.enabled ? otpSetupPath(search) : otpVerifyPath(search));
-      }
-      if (!cancelled) {
-        setReady(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [required]);
-  if (!ready) return <LoadingScreen />;
-  if (redirect) return <Navigate to={redirect} replace />;
-  return <>{children}</>;
 }
 
 const REAUTHENTICATED_REQUEST_KEY = "DarkAuth_reauthenticated_request";

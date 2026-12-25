@@ -11,14 +11,14 @@ import {
 } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { getCachedBody, withRateLimit } from "../../middleware/rateLimit.ts";
+import { getAuthenticationRequirements } from "../../models/authenticationPolicy.ts";
+import { getClient } from "../../models/clients.ts";
 import { signJWT, verifyJWT } from "../../services/jwks.ts";
 import {
   clearRefreshTokenCookie,
   createSession,
-  getActorFromRefreshToken,
-  getActorFromSessionId,
+  getActiveRefreshTokenSession,
   getRefreshTokenFromCookie,
-  getRefreshTokenSessionData,
   getRefreshTokenTtlSeconds,
   getSession,
   getSessionTtlSeconds,
@@ -113,6 +113,7 @@ export function resolveGrantedScopes(allowedScopes: string[], requestedScope?: s
 function authenticationMethods(data: SessionData) {
   const methods: string[] = [];
   if (data.passwordVerified === true) methods.push("pwd");
+  if (data.passkeyUserVerified === true) methods.push("passkey", "mfa");
   if (data.otpVerified === true) methods.push("otp");
   return methods.length ? methods : undefined;
 }
@@ -146,7 +147,10 @@ export function buildUserIdTokenClaims(data: {
     roles: data.roles && data.roles.length > 0 ? data.roles : undefined,
     permissions: data.permissions && data.permissions.length > 0 ? data.permissions : undefined,
     nonce: data.nonce,
-    acr: data.amr?.includes("pwd") && data.amr.includes("otp") ? "mfa" : undefined,
+    acr:
+      data.amr?.includes("mfa") || (data.amr?.includes("pwd") && data.amr.includes("otp"))
+        ? "mfa"
+        : undefined,
     amr: data.amr,
   };
 }
@@ -265,6 +269,22 @@ export function shouldIssueRefreshTokenForClient(grantTypes: string[]): boolean 
   return grantTypes.includes("refresh_token");
 }
 
+async function enforceTokenAuthentication(
+  context: Context,
+  sub: string,
+  authentication: SessionData,
+  client: NonNullable<Awaited<ReturnType<typeof getClient>>>
+) {
+  const requirements = await getAuthenticationRequirements(context, sub, authentication, client);
+  if (requirements.passkeyRequired) {
+    throw new InvalidGrantError("Passkey sign-in with user verification is required");
+  }
+  if (requirements.otpRequired && authentication.otpVerified !== true) {
+    throw new InvalidGrantError("OTP verification required");
+  }
+  return requirements;
+}
+
 export const TokenRequestSchema = z.union([
   z.object({
     grant_type: z.literal("authorization_code"),
@@ -334,7 +354,6 @@ export const postTokenOrganization = withRateLimit("token")(
       }
       assertTokenIssuedToClient(payload, clientId);
 
-      const { getClient } = await import("../../models/clients.ts");
       const client = await getClient(context, clientId);
       if (!client) throw new UnauthorizedClientError("Unknown client");
       if (!client.grantTypes.includes("authorization_code")) {
@@ -347,10 +366,7 @@ export const postTokenOrganization = withRateLimit("token")(
 
       const organizationSignInId = typeof payload.sid === "string" ? payload.sid : undefined;
       const authentication = await getSignInAuthentication(context, user.sub, organizationSignInId);
-      const { otpVerified } = authentication;
-      if (client.requireTwoFactor && !otpVerified) {
-        throw new InvalidGrantError("Two-factor authentication required");
-      }
+      await enforceTokenAuthentication(context, user.sub, authentication, client);
       const { getUserOrgAccess, resolveOrganizationContext } = await import("../../models/rbac.ts");
       const { organizationId, organizationSlug } = await resolveOrganizationContext(
         context,
@@ -484,109 +500,90 @@ export const postToken = withRateLimit("token")(
         const refreshToken =
           tokenRequest.refresh_token || getRefreshTokenFromCookie(request, false);
         if (!refreshToken) throw new InvalidRequestError("refresh_token is required");
-        let providedClientId: string | undefined;
-        let clientAuthOk = false;
-        let clientRequiresTwoFactor = false;
         const credentials = readClientSecretCredentials(request, tokenRequest);
+        const providedClientId = credentials?.clientId ?? tokenRequest.client_id;
+        if (!providedClientId) {
+          throw new InvalidRequestError("client_id is required for public clients");
+        }
+        const client = await getClient(context, providedClientId);
+        if (!client) throw new UnauthorizedClientError("Unknown client");
         if (credentials) {
-          const client = await (await import("../../models/clients.ts")).getClient(
-            context,
-            credentials.clientId
-          );
-          if (!client) throw new UnauthorizedClientError("Unknown client");
-          if (client.tokenEndpointAuthMethod !== "client_secret_basic")
+          if (client.tokenEndpointAuthMethod !== "client_secret_basic") {
             throw new UnauthorizedClientError("Invalid client auth method");
-          if (!client.grantTypes.includes("refresh_token"))
+          }
+          if (!client.grantTypes.includes("refresh_token")) {
             throw new UnauthorizedClientError("refresh_token grant not allowed for this client");
+          }
           await assertClientSecretMatches(
             context,
             client.clientSecretEnc,
             credentials.clientSecret
           );
-          providedClientId = client.clientId;
-          clientRequiresTwoFactor = client.requireTwoFactor;
-          clientAuthOk = true;
         } else {
-          if (!tokenRequest.client_id)
-            throw new InvalidRequestError("client_id is required for public clients");
-          const client = await (await import("../../models/clients.ts")).getClient(
-            context,
-            tokenRequest.client_id
-          );
-          if (!client) throw new UnauthorizedClientError("Unknown client");
-          if (client.type === "confidential")
+          if (client.type === "confidential" || client.tokenEndpointAuthMethod !== "none") {
             throw new UnauthorizedClientError("Invalid client auth method");
-          if (client.tokenEndpointAuthMethod !== "none")
-            throw new UnauthorizedClientError("Invalid client auth method");
-          if (!client.grantTypes.includes("refresh_token"))
+          }
+          if (!client.grantTypes.includes("refresh_token")) {
             throw new UnauthorizedClientError("refresh_token grant not allowed for this client");
-          providedClientId = client.clientId;
-          clientRequiresTwoFactor = client.requireTwoFactor;
-          clientAuthOk = true;
+          }
         }
-        if (!clientAuthOk) throw new UnauthorizedClientError("Client authentication failed");
-        const existingSessionData = await getRefreshTokenSessionData(context, refreshToken);
-        const issuedClientId = resolveSessionClientId(existingSessionData);
+
+        const existing = await getActiveRefreshTokenSession(context, refreshToken);
+        const existingData = existing?.data as SessionData | undefined;
+        const issuedClientId = resolveSessionClientId(existingData);
         assertRefreshTokenClientBinding(
           issuedClientId,
           providedClientId,
           !!tokenRequest.refresh_token
         );
-        const { getUserOrgAccess, isUserOtpRequired, resolveAuthorizationOrganizationContext } =
-          await import("../../models/rbac.ts");
-        const refreshActor = await getActorFromRefreshToken(context, refreshToken);
-        const existingUserSessionData = existingSessionData as SessionData | null;
-        let otpVerified = existingUserSessionData?.otpVerified === true;
-        if (existingUserSessionData && refreshActor?.userSub) {
-          const existingOtpRequired =
-            clientRequiresTwoFactor || (await isUserOtpRequired(context, refreshActor.userSub));
-          if (existingOtpRequired && !otpVerified) {
-            otpVerified = (
-              await getSignInAuthentication(
-                context,
-                refreshActor.userSub,
-                existingUserSessionData.parentSignInId
-              )
-            ).otpVerified;
-          }
-          if (existingOtpRequired && !otpVerified) {
-            throw new InvalidGrantError("OTP verification required");
-          }
+        if (!existingData || existing?.cohort !== "user" || !existing.userSub) {
+          if (!tokenRequest.refresh_token) clearRefreshTokenCookie(response, false);
+          throw new InvalidGrantError("Invalid or expired refresh token");
         }
+        const parent = await getSignInAuthentication(
+          context,
+          existing.userSub,
+          existingData.parentSignInId
+        );
+        const authentication = {
+          otpVerified: existingData.otpVerified === true || parent.otpVerified,
+          passwordVerified: existingData.passwordVerified === true || parent.passwordVerified,
+          passkeyUserVerified:
+            existingData.passkeyUserVerified === true || parent.passkeyUserVerified,
+        };
+        const { otpRequired } = await enforceTokenAuthentication(
+          context,
+          existing.userSub,
+          authentication,
+          client
+        );
         const rotated = await refreshSessionWithToken(context, refreshToken);
         if (!rotated) {
-          if (!tokenRequest.refresh_token) {
-            clearRefreshTokenCookie(response, false);
-          }
+          if (!tokenRequest.refresh_token) clearRefreshTokenCookie(response, false);
           throw new InvalidGrantError("Invalid or expired refresh token");
         }
         const rotatedSessionData = await getSession(context, rotated.sessionId);
-        const sessionData = rotatedSessionData && { ...rotatedSessionData, otpVerified };
-        const sessionActor = await getActorFromSessionId(context, rotated.sessionId);
-        if (!sessionData || !sessionActor?.userSub)
-          throw new InvalidGrantError("Invalid or expired refresh token");
-        const otpRequired = await isUserOtpRequired(context, sessionActor.userSub);
-        if (otpRequired && !otpVerified) {
-          throw new InvalidGrantError("OTP verification required");
-        }
+        if (!rotatedSessionData) throw new InvalidGrantError("Invalid or expired refresh token");
+        const sessionData = {
+          ...rotatedSessionData,
+          otpVerified: rotatedSessionData.otpVerified === true || authentication.otpVerified,
+          passwordVerified: authentication.passwordVerified,
+          passkeyUserVerified: authentication.passkeyUserVerified,
+          otpRequired,
+        };
         const { getUserBySub } = await import("../../models/users.ts");
-        const user = await getUserBySub(context, sessionActor.userSub);
+        const user = await getUserBySub(context, existing.userSub);
         if (!user) throw new InvalidGrantError("User not found");
-        if (!providedClientId) throw new UnauthorizedClientError("Client authentication failed");
-        const client = await (await import("../../models/clients.ts")).getClient(
-          context,
-          providedClientId
+        const { getUserOrgAccess, resolveAuthorizationOrganizationContext } = await import(
+          "../../models/rbac.ts"
         );
-        if (!client) throw new UnauthorizedClientError("Unknown client");
 
         const directPermissionRows = await context.db.query.userPermissions.findMany({
           where: (table, { eq }) => eq(table.userSub, user.sub),
         });
         const directPermissions = directPermissionRows.map((row) => row.permissionKey);
         const sessionOrganizationId =
-          typeof (sessionData as SessionData).organizationId === "string"
-            ? (sessionData as SessionData).organizationId
-            : undefined;
+          typeof sessionData.organizationId === "string" ? sessionData.organizationId : undefined;
         let organizationId: string | undefined;
         let organizationSlug: string | null | undefined;
         let roleKeys: string[] = [];
@@ -607,20 +604,17 @@ export const postToken = withRateLimit("token")(
           ).sort();
         }
         if (organizationId && sessionOrganizationId !== organizationId) {
-          await updateSession(context, rotated.sessionId, {
-            ...(sessionData as SessionData),
-            organizationId,
-            organizationSlug: organizationSlug || undefined,
-            otpRequired,
-          });
-        } else if (
-          rotatedSessionData?.otpRequired !== otpRequired ||
-          (rotatedSessionData.otpVerified === true) !== otpVerified
+          sessionData.organizationId = organizationId;
+          sessionData.organizationSlug = organizationSlug || undefined;
+        }
+        if (
+          sessionData.organizationId !== rotatedSessionData.organizationId ||
+          sessionData.otpRequired !== rotatedSessionData.otpRequired ||
+          sessionData.otpVerified !== (rotatedSessionData.otpVerified === true) ||
+          sessionData.passwordVerified !== (rotatedSessionData.passwordVerified === true) ||
+          sessionData.passkeyUserVerified !== (rotatedSessionData.passkeyUserVerified === true)
         ) {
-          await updateSession(context, rotated.sessionId, {
-            ...(sessionData as SessionData),
-            otpRequired,
-          });
+          await updateSession(context, rotated.sessionId, sessionData);
         }
         const now = Math.floor(Date.now() / 1000);
         const idTokenTtl =
@@ -673,8 +667,7 @@ export const postToken = withRateLimit("token")(
           orgSlug: organizationSlug,
           roles: roleKeys,
           permissions: delegatedPermissions,
-          signInId:
-            (sessionData as SessionData).parentSignInId ?? (sessionData as SessionData).signInId,
+          signInId: sessionData.parentSignInId ?? sessionData.signInId,
         });
         const accessToken = await signJWT(
           context,
@@ -707,10 +700,7 @@ export const postToken = withRateLimit("token")(
           throw new UnauthorizedClientError("Client authentication required");
         }
 
-        const client = await (await import("../../models/clients.ts")).getClient(
-          context,
-          credentials.clientId
-        );
+        const client = await getClient(context, credentials.clientId);
         if (!client) {
           throw new UnauthorizedClientError("Unknown client");
         }
@@ -807,10 +797,7 @@ export const postToken = withRateLimit("token")(
       }
 
       // Look up client
-      const client = await (await import("../../models/clients.ts")).getClient(
-        context,
-        authCode.clientId
-      );
+      const client = await getClient(context, authCode.clientId);
 
       if (!client) {
         throw new UnauthorizedClientError("Unknown client");
@@ -882,6 +869,9 @@ export const postToken = withRateLimit("token")(
         throw new InvalidGrantError("User not found");
       }
 
+      const authentication = await getSignInAuthentication(context, user.sub, authCode.signInId);
+      await enforceTokenAuthentication(context, user.sub, authentication, client);
+
       const directPermissionRows = await context.db.query.userPermissions.findMany({
         where: (table, { eq }) => eq(table.userSub, user.sub),
       });
@@ -923,7 +913,6 @@ export const postToken = withRateLimit("token")(
         client.idTokenLifetimeSeconds && client.idTokenLifetimeSeconds > 0
           ? client.idTokenLifetimeSeconds
           : 300;
-      const authentication = await getSignInAuthentication(context, user.sub, authCode.signInId);
       const amr = authenticationMethods(authentication);
       const issuer = await resolveIssuer(context);
       const idTokenClaims = buildUserIdTokenClaims({

@@ -32,7 +32,7 @@
 ## Session Policy
 
 - User session use checks the current account state. Deactivated SCIM-managed accounts cannot continue using old sessions.
-- OPAQUE, passkey, and federated login apply the user OTP policy in [`otp-and-passkeys.md`](otp-and-passkeys.md#otp-policy). If the user has an active authenticator or any active organization has `force_otp = true`, the new session is partial until OTP succeeds.
+- OPAQUE, passkey, and federated login apply the user OTP policy in [`otp-and-passkeys.md`](otp-and-passkeys.md#otp-policy). The session stays partial until all required factors are verified. Re-evaluate policy when a protected request is made.
 - A selected organization controls organization-scoped claims and permissions, but switching organization does not bypass OTP policy.
 - Password reset and SCIM deactivation revoke affected sessions and related authorization state.
 

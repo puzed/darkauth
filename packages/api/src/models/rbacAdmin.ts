@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import {
+  type AuthenticationPolicy,
   organizationMemberRoles,
   organizationMembers,
   organizations,
@@ -10,6 +11,10 @@ import {
 } from "../db/schema.ts";
 import { NotFoundError, ValidationError } from "../errors.ts";
 import type { Context } from "../types.ts";
+import {
+  authenticationPolicyUpdate,
+  newAuthenticationPolicy,
+} from "./authenticationPolicySettings.ts";
 
 export async function listOrganizationsAdmin(
   context: Context,
@@ -49,6 +54,7 @@ export async function listOrganizationsAdmin(
           slug: organizations.slug,
           name: organizations.name,
           forceOtp: organizations.forceOtp,
+          authenticationPolicy: organizations.authenticationPolicy,
         })
         .from(organizations)
         .where(condition)
@@ -58,6 +64,7 @@ export async function listOrganizationsAdmin(
           slug: organizations.slug,
           name: organizations.name,
           forceOtp: organizations.forceOtp,
+          authenticationPolicy: organizations.authenticationPolicy,
         })
         .from(organizations)
   )
@@ -97,19 +104,26 @@ export async function listOrganizationsAdmin(
 
 export async function createOrganizationAdmin(
   context: Context,
-  data: { name: string; slug: string; forceOtp?: boolean }
+  data: {
+    name: string;
+    slug: string;
+    forceOtp?: boolean;
+    authenticationPolicy?: AuthenticationPolicy;
+  }
 ) {
   const name = data.name.trim();
   const slug = data.slug.trim().toLowerCase();
   if (!name) throw new ValidationError("Organization name is required");
   if (!slug) throw new ValidationError("Organization slug is required");
 
+  const authenticationPolicy = newAuthenticationPolicy(data.authenticationPolicy, data.forceOtp);
   const [created] = await context.db
     .insert(organizations)
     .values({
       name,
       slug,
-      forceOtp: data.forceOtp === true,
+      forceOtp: authenticationPolicy === "otp",
+      authenticationPolicy,
       createdAt: new Date(),
       updatedAt: new Date(),
     })
@@ -127,6 +141,7 @@ export async function getOrganizationAdmin(context: Context, organizationId: str
       slug: organizations.slug,
       name: organizations.name,
       forceOtp: organizations.forceOtp,
+      authenticationPolicy: organizations.authenticationPolicy,
     })
     .from(organizations)
     .where(eq(organizations.id, organizationId))
@@ -412,22 +427,32 @@ export async function removeOrganizationMemberAdmin(
 export async function updateOrganizationAdmin(
   context: Context,
   organizationId: string,
-  data: { name?: string; slug?: string; forceOtp?: boolean }
+  data: {
+    name?: string;
+    slug?: string;
+    forceOtp?: boolean;
+    authenticationPolicy?: AuthenticationPolicy;
+  }
 ) {
-  const updates: { name?: string; slug?: string; forceOtp?: boolean; updatedAt: Date } = {
+  const updates: { name?: string; slug?: string; updatedAt: Date } = {
     updatedAt: new Date(),
   };
   if (typeof data.name === "string") updates.name = data.name.trim();
   if (typeof data.slug === "string") updates.slug = data.slug.trim().toLowerCase();
-  if (typeof data.forceOtp === "boolean") updates.forceOtp = data.forceOtp;
+  const { authenticationPolicy, legacyOtp } = authenticationPolicyUpdate(
+    organizations.authenticationPolicy,
+    organizations.forceOtp,
+    data.authenticationPolicy,
+    data.forceOtp
+  );
 
-  if (!updates.name && !updates.slug && updates.forceOtp === undefined) {
+  if (!updates.name && !updates.slug && authenticationPolicy === undefined) {
     throw new ValidationError("No updates provided");
   }
 
   const [updated] = await context.db
     .update(organizations)
-    .set(updates)
+    .set({ ...updates, authenticationPolicy, forceOtp: legacyOtp })
     .where(eq(organizations.id, organizationId))
     .returning();
 

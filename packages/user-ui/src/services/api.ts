@@ -95,6 +95,10 @@ export interface SessionResponse {
   signInEmail?: string | null;
   otpRequired?: boolean;
   otpVerified?: boolean;
+  mfaRequired?: boolean;
+  passkeyRequired?: boolean;
+  passkeyUserVerified?: boolean;
+  passwordVerified?: boolean;
   keyState?: "locked" | "unlocked" | "setup_required";
   organizationId?: string;
   organizationSlug?: string;
@@ -143,6 +147,7 @@ export interface UserOrganization {
   slug: string;
   name: string;
   forceOtp?: boolean;
+  authenticationPolicy?: "default" | "otp" | "mfa" | "phishing_resistant";
   membershipId?: string;
   status?: string;
   roles?: Array<{ id?: string; key?: string; name?: string }>;
@@ -478,12 +483,15 @@ class ApiService {
     return appConfig.__APP_CONFIG__?.clientId || appConfig.__APP_CONFIG__?.auth?.clientId || "user";
   }
 
-  private isOtpVerificationRequired(data: unknown): boolean {
+  private isAuthenticationStepRequired(data: unknown): boolean {
+    if (!data || typeof data !== "object" || !("error" in data)) return false;
+    const error = data.error;
     return (
-      !!data &&
-      typeof data === "object" &&
-      "error" in data &&
-      (data as { error?: unknown }).error === "OTP verification required"
+      error === "OTP verification required" ||
+      error === "Verified passkey required" ||
+      error === "two_factor_required" ||
+      error === "passkey_required" ||
+      error === "login_required"
     );
   }
 
@@ -548,7 +556,7 @@ class ApiService {
         !response.ok &&
         (response.status === 401 || response.status === 403) &&
         endpoint !== "/token" &&
-        !this.isOtpVerificationRequired(data)
+        !this.isAuthenticationStepRequired(data)
       ) {
         const refreshed = await this.refreshSessionWithToken();
         if (refreshed) {
@@ -560,7 +568,7 @@ class ApiService {
       if (!response.ok) {
         if (
           (response.status === 401 || response.status === 403) &&
-          !this.isOtpVerificationRequired(data)
+          !this.isAuthenticationStepRequired(data)
         ) {
           this.clearLegacyTokens();
           if (this.onSessionExpired) {
@@ -1294,9 +1302,12 @@ class ApiService {
     });
   }
 
-  async webAuthnLoginStart(): Promise<WebAuthnLoginStartResponse> {
+  async webAuthnLoginStart(requireUserVerification = false): Promise<WebAuthnLoginStartResponse> {
     return this.request<WebAuthnLoginStartResponse>("/webauthn/login/start", {
       method: "POST",
+      ...(requireUserVerification && {
+        body: JSON.stringify({ require_user_verification: true }),
+      }),
     });
   }
 
@@ -1409,7 +1420,7 @@ class ApiService {
     clientId: string;
     redirectUri: string;
     state?: string;
-    error?: "invalid_request" | "interaction_required" | "consent_required";
+    error?: "invalid_request" | "interaction_required" | "consent_required" | "login_required";
   }): Promise<string> {
     const body = new URLSearchParams();
     body.set("client_id", params.clientId);

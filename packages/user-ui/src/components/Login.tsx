@@ -12,7 +12,11 @@ import { KeyRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useBranding } from "../hooks/useBranding";
-import apiService from "../services/api";
+import apiService, { type SessionResponse } from "../services/api";
+import {
+  authenticationStep,
+  type ClientAuthenticationRequirements,
+} from "../services/authenticationPolicy";
 import cryptoService from "../services/crypto";
 import { logger } from "../services/logger";
 import opaqueService, { type OpaqueLoginState } from "../services/opaque";
@@ -31,17 +35,14 @@ import {
 } from "../services/webauthn";
 import AuthFrame from "./AuthFrame";
 
+export type LoginSession = Omit<SessionResponse, "authenticated" | "sub"> & { sub: string };
+
 interface LoginProps {
-  onLogin: (sessionData: {
-    sub: string;
-    name?: string;
-    email?: string;
-    passwordResetRequired?: boolean;
-    keyState?: "locked" | "unlocked" | "setup_required";
-    organizationId?: string;
-    organizationSlug?: string;
-  }) => void;
+  onLogin: (sessionData: LoginSession) => void;
   onSwitchToRegister: () => void;
+  clientAuthentication?: ClientAuthenticationRequirements;
+  signInMethod?: "verifiedPasskey" | "password";
+  onChooseOtherMethod?: () => void;
   preloadClientCheckOnly?: boolean;
   skipClientCheck?: boolean;
   onClientCheckResolved?: () => void;
@@ -61,6 +62,9 @@ interface FormErrors {
 export default function Login({
   onLogin,
   onSwitchToRegister,
+  clientAuthentication,
+  signInMethod,
+  onChooseOtherMethod,
   preloadClientCheckOnly = false,
   skipClientCheck = false,
   onClientCheckResolved,
@@ -72,7 +76,6 @@ export default function Login({
   });
   const [errors, setErrors] = useState<FormErrors>({});
   const [loading, setLoading] = useState(false);
-  const [opaqueState, setOpaqueState] = useState<OpaqueLoginState | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendMessage, setResendMessage] = useState<string | null>(null);
@@ -84,6 +87,11 @@ export default function Login({
   } | null>(null);
   const [federationLoading, setFederationLoading] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const verifiedPasskeyOnly = signInMethod === "verifiedPasskey";
+  const passwordOnly = signInMethod === "password";
+  const requireUserVerification =
+    verifiedPasskeyOnly || clientAuthentication?.authenticationPolicy === "mfa";
+  const passkeyAvailable = !passwordOnly && browserSupportsWebAuthn();
   const showForgotPasswordLink = !!(
     window.__APP_CONFIG__?.features?.passwordResetEnabled ||
     window.__APP_CONFIG__?.features?.passwordResetLoginLinkVisible ||
@@ -207,7 +215,8 @@ export default function Login({
   }, [formData.email]);
 
   const startFederationLogin = () => {
-    if (!federationConnection || loading || passkeyLoading || federationLoading) return;
+    if (signInMethod || !federationConnection || loading || passkeyLoading || federationLoading)
+      return;
     setFederationLoading(true);
     const returnTo = `${window.location.pathname}${window.location.search}`;
     const params = new URLSearchParams({
@@ -219,8 +228,8 @@ export default function Login({
   };
 
   const handlePasskeyLogin = async () => {
-    if (loading || passkeyLoading || federationLoading) return;
-    if (!browserSupportsWebAuthn()) {
+    if (passwordOnly || loading || passkeyLoading || federationLoading) return;
+    if (!passkeyAvailable) {
       setErrors({ general: "This browser does not support passkey sign-in." });
       return;
     }
@@ -229,7 +238,7 @@ export default function Login({
     setErrors({});
     let ark: Uint8Array | null = null;
     try {
-      const start = await apiService.webAuthnLoginStart();
+      const start = await apiService.webAuthnLoginStart(requireUserVerification);
       const credential = await getPasskeyCredential(start.public_key);
       const finish = await apiService.webAuthnLoginFinish({
         challengeId: start.challenge_id,
@@ -237,12 +246,16 @@ export default function Login({
       });
       const session = await apiService.getSession();
       if (session.sub !== finish.sub) throw new Error("The sign-in session changed");
+      if (requireUserVerification && !session.passkeyUserVerified) {
+        throw new Error(
+          "Use a passkey that verifies you with your device PIN, fingerprint, or face."
+        );
+      }
       if (finish.credential.can_unlock) {
-        const clientRequiresOtp =
-          new URLSearchParams(window.location.search).get("require_two_factor") === "1";
-        if ((session.otpRequired || clientRequiresOtp) && !session.otpVerified) {
+        const step = authenticationStep(clientAuthentication, session);
+        if (step === "otp") {
           holdPendingPasskeyUnlock(finish.sub, finish.credential.credential_id);
-        } else {
+        } else if (step === "complete") {
           try {
             ark = await unlockPasskeyArk({
               sub: finish.sub,
@@ -254,15 +267,7 @@ export default function Login({
           }
         }
       }
-      onLogin({
-        sub: finish.sub,
-        name: session.name,
-        email: session.email,
-        passwordResetRequired: !!session.passwordResetRequired,
-        keyState: ark ? "unlocked" : "locked",
-        organizationId: session.organizationId,
-        organizationSlug: session.organizationSlug,
-      });
+      onLogin({ ...session, sub: finish.sub, keyState: ark ? "unlocked" : "locked" });
     } catch (error) {
       clearPendingUnlock();
       logger.error(error, "Passkey login failed");
@@ -277,7 +282,7 @@ export default function Login({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading || passkeyLoading || federationLoading) return;
+    if (verifiedPasskeyOnly || loading || passkeyLoading || federationLoading) return;
     clearPendingUnlock();
 
     const formErrors = validateForm();
@@ -291,91 +296,58 @@ export default function Login({
     setUnverifiedEmail(null);
     setResendMessage(null);
 
+    let opaqueState: OpaqueLoginState | null = null;
+    let sessionKey: Uint8Array | null = null;
+    let exportKey: Uint8Array | null = null;
+    let ark: Uint8Array | null = null;
     try {
-      logger.debug({ email: formData.email }, "[user-ui] login start");
-      // Start OPAQUE login
       const loginStart = await opaqueService.startLogin(formData.email, formData.password);
-      setOpaqueState(loginStart.state);
-
-      logger.debug({ requestLength: loginStart.request.length }, "[user-ui] login start request");
-      // Send login start request to server
+      opaqueState = loginStart.state;
       const loginStartResponse = await apiService.opaqueLoginStart({
         email: formData.email,
         request: loginStart.request,
       });
-      logger.debug(undefined, "[user-ui] login start response received");
-
-      // Finish OPAQUE login
-      const loginFinish = await opaqueService.finishLogin(
-        loginStartResponse.message,
-        loginStart.state
-      );
-      logger.debug({ requestLength: loginFinish.request.length }, "[user-ui] login finish payload");
-
-      // Send login finish request to server
+      const loginFinish = await opaqueService.finishLogin(loginStartResponse.message, opaqueState);
+      sessionKey = loginFinish.sessionKey;
+      exportKey = loginFinish.exportKey;
       const loginFinishResponse = await apiService.opaqueLoginFinish({
         finish: loginFinish.request,
         sessionId: loginStartResponse.sessionId,
       });
-      logger.debug(
-        {
-          otpRequired: !!loginFinishResponse.otpRequired,
-          unverified: !!loginFinishResponse.unverified,
-        },
-        "[user-ui] login finish response received"
-      );
-
-      if (loginFinishResponse.otpRequired) {
-        holdPendingUnlock(loginFinishResponse.sub, loginFinish.exportKey);
-        opaqueService.clearState(loginStart.state);
-        cryptoService.clearSensitiveData(loginFinish.sessionKey, loginFinish.exportKey);
-        onLogin({
-          sub: loginFinishResponse.sub,
-          name: loginFinishResponse.user?.name || undefined,
-          email: loginFinishResponse.user?.email || formData.email,
-          keyState: "locked",
-        });
-        return;
-      }
-
-      let ark: Uint8Array | null = null;
-      try {
-        ark = await unlockOrCreatePasswordArk(loginFinishResponse.sub, loginFinish.exportKey);
-        await saveUnlockedArk(loginFinishResponse.sub, ark);
-      } catch (e) {
-        logger.warn(
-          e instanceof Error
-            ? { name: e.name, message: e.message, stack: e.stack }
-            : { detail: String(e) },
-          "Post-login key setup failed"
-        );
-      } finally {
-        opaqueService.clearState(loginStart.state);
-        cryptoService.clearSensitiveData(
-          loginFinish.sessionKey,
-          loginFinish.exportKey,
-          ...(ark ? [ark] : [])
-        );
-      }
-
       const session = await apiService.getSession().catch(() => null);
+      if (session && session.sub !== loginFinishResponse.sub)
+        throw new Error("The sign-in session changed");
 
+      const evidence = {
+        ...session,
+        otpRequired: session?.otpRequired ?? loginFinishResponse.otpRequired,
+        passwordVerified: session?.passwordVerified ?? true,
+      };
+      const sessionStep = authenticationStep(undefined, evidence);
+      if (sessionStep === "otp" || sessionStep === "mfa") {
+        holdPendingUnlock(loginFinishResponse.sub, exportKey);
+      } else if (sessionStep === "complete") {
+        try {
+          ark = await unlockOrCreatePasswordArk(loginFinishResponse.sub, exportKey);
+          await saveUnlockedArk(loginFinishResponse.sub, ark);
+        } catch (error) {
+          logger.warn(error, "Post-login key setup failed");
+        }
+      }
       onLogin({
+        ...evidence,
         sub: loginFinishResponse.sub,
         name: session?.name || loginFinishResponse.user?.name || undefined,
         email: session?.email || loginFinishResponse.user?.email || formData.email,
-        passwordResetRequired: !!session?.passwordResetRequired,
-        keyState: "unlocked",
-        organizationId: session?.organizationId,
-        organizationSlug: session?.organizationSlug,
+        keyState:
+          sessionStep !== "complete"
+            ? "locked"
+            : ark
+              ? "unlocked"
+              : (session?.keyState ?? "locked"),
       });
     } catch (error) {
       logger.error(error, "Login failed");
-
-      // Clear sensitive data on error
-      if (opaqueState) {
-        opaqueService.clearState(opaqueState);
-      }
 
       let errorMessage = "Login failed. Please try again.";
       if (error instanceof Error) {
@@ -406,8 +378,10 @@ export default function Login({
 
       setErrors({ general: errorMessage });
     } finally {
+      if (opaqueState) opaqueService.clearState(opaqueState);
+      const sensitive = [sessionKey, exportKey, ark].filter((value) => value !== null);
+      if (sensitive.length) cryptoService.clearSensitiveData(...sensitive);
       setLoading(false);
-      setOpaqueState(null);
     }
   };
 
@@ -419,9 +393,22 @@ export default function Login({
 
   return (
     <AuthFrame
-      title={branding.getText("welcomeBack", "Welcome back")}
+      title={
+        verifiedPasskeyOnly
+          ? "Sign in with a verified passkey"
+          : branding.getText("welcomeBack", "Welcome back")
+      }
+      description={
+        verifiedPasskeyOnly
+          ? "Use a passkey that can verify you with your device PIN, fingerprint, or face."
+          : passwordOnly
+            ? "Sign in with your password, then enter a code from your authenticator app."
+            : clientAuthentication?.authenticationPolicy === "mfa"
+              ? "Use a verified passkey, or sign in with your password and an authenticator code."
+              : undefined
+      }
       footer={
-        ready && window.__APP_CONFIG__?.features?.selfRegistrationEnabled ? (
+        ready && !signInMethod && window.__APP_CONFIG__?.features?.selfRegistrationEnabled ? (
           <>
             {branding.getText("noAccount", "Don't have an account?")}{" "}
             <Button variant="link" onClick={onSwitchToRegister} disabled={loading}>
@@ -476,49 +463,70 @@ export default function Login({
               {errors.general}
             </Alert>
           ) : null}
-          {resendMessage ? <Alert>{resendMessage}</Alert> : null}
-          <Field label={branding.getText("email", "Email")} error={errors.email} required>
-            <Input
-              type="email"
-              name="email"
-              value={formData.email}
-              onChange={handleInputChange}
-              placeholder={branding.getText("emailPlaceholder", "Enter your email")}
-              disabled={loading}
-              autoComplete="email"
-            />
-          </Field>
-          <Field label={branding.getText("password", "Password")} error={errors.password} required>
-            <PasswordInput
-              name="password"
-              value={formData.password}
-              onChange={handleInputChange}
-              placeholder={branding.getText("passwordPlaceholder", "Enter your password")}
-              disabled={loading}
-              autoComplete="current-password"
-            />
-          </Field>
-          {showForgotPasswordLink ? (
-            <div>
-              <Button variant="link" asChild>
-                <Link to="/forgot-password">
-                  {branding.getText("forgotPassword", "Forgot your password?")}
-                </Link>
+          {verifiedPasskeyOnly ? (
+            <>
+              {!passkeyAvailable && (
+                <Alert tone="warning">This browser does not support passkey sign-in.</Alert>
+              )}
+              <p>
+                To add a passkey, open your DarkAuth Security settings outside this app. If your
+                organization already requires a passkey, contact your administrator for help signing
+                in.
+              </p>
+            </>
+          ) : (
+            <>
+              {resendMessage ? <Alert>{resendMessage}</Alert> : null}
+              <Field label={branding.getText("email", "Email")} error={errors.email} required>
+                <Input
+                  type="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={handleInputChange}
+                  placeholder={branding.getText("emailPlaceholder", "Enter your email")}
+                  disabled={loading}
+                  autoComplete="email"
+                />
+              </Field>
+              <Field
+                label={branding.getText("password", "Password")}
+                error={errors.password}
+                required
+              >
+                <PasswordInput
+                  name="password"
+                  value={formData.password}
+                  onChange={handleInputChange}
+                  placeholder={branding.getText("passwordPlaceholder", "Enter your password")}
+                  disabled={loading}
+                  autoComplete="current-password"
+                />
+              </Field>
+              {showForgotPasswordLink ? (
+                <div>
+                  <Button variant="link" asChild>
+                    <Link to="/forgot-password">
+                      {branding.getText("forgotPassword", "Forgot your password?")}
+                    </Link>
+                  </Button>
+                </div>
+              ) : null}
+              <Button
+                type="submit"
+                fullWidth
+                loading={loading}
+                disabled={passkeyLoading || federationLoading}
+              >
+                {loading
+                  ? branding.getText("signingIn", "Signing in...")
+                  : branding.getText("signin", "Sign in")}
               </Button>
-            </div>
+            </>
+          )}
+          {!signInMethod && (federationConnection || passkeyAvailable) ? (
+            <Divider>or</Divider>
           ) : null}
-          <Button
-            type="submit"
-            fullWidth
-            loading={loading}
-            disabled={passkeyLoading || federationLoading}
-          >
-            {loading
-              ? branding.getText("signingIn", "Signing in...")
-              : branding.getText("signin", "Sign in")}
-          </Button>
-          {federationConnection || browserSupportsWebAuthn() ? <Divider>or</Divider> : null}
-          {federationConnection ? (
+          {!signInMethod && federationConnection ? (
             <Button
               variant="secondary"
               fullWidth
@@ -529,18 +537,31 @@ export default function Login({
               {federationLoading ? "Redirecting..." : `Continue with ${federationConnection.name}`}
             </Button>
           ) : null}
-          {browserSupportsWebAuthn() ? (
+          {passkeyAvailable ? (
             <Button
-              variant="secondary"
+              variant={verifiedPasskeyOnly ? "primary" : "secondary"}
               fullWidth
               icon={<KeyRound aria-hidden="true" />}
               disabled={loading || federationLoading}
               loading={passkeyLoading}
               onClick={handlePasskeyLogin}
             >
-              {passkeyLoading ? "Checking passkey..." : "Sign in with passkey"}
+              {passkeyLoading
+                ? "Checking passkey..."
+                : requireUserVerification
+                  ? "Sign in with a verified passkey"
+                  : "Sign in with passkey"}
             </Button>
           ) : null}
+          {onChooseOtherMethod && (
+            <Button
+              variant="secondary"
+              onClick={onChooseOtherMethod}
+              disabled={loading || passkeyLoading}
+            >
+              Other sign-in methods
+            </Button>
+          )}
         </Form>
       ) : null}
     </AuthFrame>

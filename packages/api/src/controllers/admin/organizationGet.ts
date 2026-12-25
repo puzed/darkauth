@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
+import { authenticationPolicyValues } from "../../db/schema.ts";
 import { ForbiddenError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { getOrganizationAdmin } from "../../models/rbacAdmin.ts";
@@ -13,6 +14,7 @@ const ResponseSchema = z.object({
     slug: z.string(),
     name: z.string(),
     forceOtp: z.boolean(),
+    authenticationPolicy: z.enum(authenticationPolicyValues),
   }),
   members: z.array(
     z.object({

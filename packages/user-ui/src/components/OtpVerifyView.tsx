@@ -2,6 +2,10 @@ import { Button, CodeInput, Field, Form, SegmentedControl } from "@DarkAuth/ui";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import api from "../services/api";
+import {
+  authenticationStep,
+  readClientAuthenticationRequirements,
+} from "../services/authenticationPolicy";
 import { afterOtpPath, otpSetupPath } from "../services/otpNavigation";
 import { clearPendingPasskeyUnlock, completePendingUnlock } from "../services/pendingUnlock";
 import AuthFrame from "./AuthFrame";
@@ -41,8 +45,11 @@ export default function OtpVerifyView({
       } catch {}
       try {
         const session = await api.getSession();
-        const requiresOtp = !!session.otpRequired || statusRequired;
-        if (session.otpVerified || (statusChecked && !requiresOtp)) {
+        const client = readClientAuthenticationRequirements(
+          new URLSearchParams(window.location.search)
+        );
+        const step = authenticationStep(client, session, statusRequired);
+        if (session.otpVerified || (statusChecked && step === "complete")) {
           clearPendingPasskeyUnlock();
           navigate(afterOtpPath(window.location.search), { replace: true });
         }
