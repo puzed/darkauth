@@ -29,6 +29,21 @@ Any program on a computer can open a sign-in and claim a local port or a custom 
 
 Register separate clients for materially different apps or environments. A production app, staging app, and local dev app often deserve separate client records.
 
+## Authentication policy
+
+Choose the minimum sign-in method for an application in its **Sign-in** settings. Policies apply to user grants, including silent approval and refresh. A change takes effect at the next check. Already issued access tokens remain valid until expiry.
+
+| Setting | What a user must do |
+| --- | --- |
+| Default | Meet the account and organization requirements. |
+| Authenticator code required | Enter a code after sign-in. An unused backup code also works. |
+| Multi-factor authentication | Sign in with a user-verified passkey or use a DarkAuth password and a code. |
+| Phishing-resistant authentication | Sign in with a passkey that verifies the user, for example with a PIN or fingerprint. |
+
+A client can add requirements. It cannot waive account requirements. For example, an organization that mandates an authenticator code and an app that mandates phishing-resistant sign-in together require both a verified passkey and a code.
+
+The admin API accepts `authenticationPolicy` values `default`, `otp`, `mfa` and `phishing_resistant`. Existing clients with `requireTwoFactor` enabled keep their code requirement. Use the policy field to change an MFA or phishing-resistant policy.
+
 ## Scopes and descriptions
 
 Scopes describe what the client is asking for. Built-in scopes such as `openid`, `profile`, and `email` are common, and clients can also request custom scopes. Provide useful descriptions so the consent screen explains the request in language a user can understand.

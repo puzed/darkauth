@@ -136,6 +136,7 @@ test("listOrganizationsForUser includes role summaries", async () => {
         slug: "roles-org",
         name: "Roles Org",
         forceOtp: false,
+        authenticationPolicy: "default",
         membershipId: membership.id,
         status: "active",
         roles: [{ id: adminRole.id, key: "org_roles_summary", name: "Role Summary" }],

@@ -11,8 +11,8 @@
 
 - Administrators can inspect and manage users, organizations, memberships, roles, permissions, OIDC clients, enterprise OIDC connections, SCIM connections, signing keys, settings, branding, email templates, admin accounts, and audit records.
 - User operations include creation, profile and status changes, temporary password/reset flows, email-verification state, OTP recovery controls, and revocation of key envelopes or trusted devices.
-- Organization operations include lifecycle state, members and roles, forced OTP policy, federation domains, and SCIM provisioning.
-- Client operations include redirect and post-logout URI allowlists, grants, scopes, PKCE, token lifetimes, dashboard presentation, secrets, organization selection, and ZK delivery policy.
+- Organization operations include lifecycle state, members and roles, sign-in policy, federation domains, and SCIM provisioning.
+- Client operations include redirect and post-logout URI allowlists, grants, scopes, PKCE, authentication policy, token lifetimes, dashboard presentation, secrets, organization selection, and ZK delivery policy.
 - A single user (`GET /admin/users/{sub}`) and a single admin (`GET /admin/admin-users/{adminId}`, write role only) can be fetched directly, so record pages do not depend on list paging.
 - Confidential client secrets and SCIM bearer tokens are shown only when created or rotated. Stored values are encrypted or hashed according to their use.
 

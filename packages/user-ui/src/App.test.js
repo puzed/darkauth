@@ -22,12 +22,12 @@ test("prompt=login and prompt=select_account require signing in again before aut
   assert.ok(gate < render);
 });
 
-test("the authorize route is gated on OTP like every other protected route", () => {
+test("the authorize route evaluates the client policy before rendering consent", () => {
   const authorizeRoute = source.slice(
     source.indexOf('path="/authorize"'),
     source.indexOf('path="/switch-org"')
   );
-  const gate = authorizeRoute.indexOf("<OtpGate required={authRequest.requireTwoFactor}>");
+  const gate = authorizeRoute.indexOf("<AuthenticationGate {...gateProps} client={authRequest}>");
   const render = authorizeRoute.indexOf("<Authorize\n");
   assert.notEqual(gate, -1);
   assert.notEqual(render, -1);

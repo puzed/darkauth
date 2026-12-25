@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
+import { authenticationPolicyValues } from "../../db/schema.ts";
 import { ForbiddenError, ValidationError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { updateClient } from "../../models/clients.ts";
@@ -42,6 +43,7 @@ async function updateClientHandler(
     requireOrganizationSelection: z.boolean().optional(),
     rememberConsent: z.boolean().optional(),
     requireTwoFactor: z.boolean().optional(),
+    authenticationPolicy: z.enum(authenticationPolicyValues).optional(),
     showOnUserDashboard: z.boolean().optional(),
     dashboardAutoLogin: z.boolean().optional(),
     dashboardPosition: z.number().int().min(0).optional(),
@@ -136,6 +138,7 @@ const Req = z.object({
   requireOrganizationSelection: z.boolean().optional(),
   rememberConsent: z.boolean().optional(),
   requireTwoFactor: z.boolean().optional(),
+  authenticationPolicy: z.enum(authenticationPolicyValues).optional(),
   showOnUserDashboard: z.boolean().optional(),
   dashboardAutoLogin: z.boolean().optional(),
   dashboardPosition: z.number().int().min(0).optional(),

@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
 import { genericErrors } from "../../http/openapi-helpers.ts";
+import { getAuthenticationRequirements } from "../../models/authenticationPolicy.ts";
 import { getOtpStatusModel } from "../../models/otp.ts";
-import { isUserOtpRequired } from "../../models/rbac.ts";
 import { requireSession } from "../../services/sessions.ts";
 import type { Context, ControllerSchema } from "../../types.ts";
 import { withAudit } from "../../utils/auditWrapper.ts";
@@ -16,7 +16,8 @@ export const getOtpStatus = withAudit({ eventType: "OTP_STATUS", resourceType: "
   ): Promise<void> {
     const session = await requireSession(context, request, false);
     const status = await getOtpStatusModel(context, "user", session.sub as string);
-    const required = await isUserOtpRequired(context, session.sub as string);
+    const required = (await getAuthenticationRequirements(context, session.sub as string, session))
+      .otpRequired;
     sendJson(response, 200, {
       enabled: status.enabled,
       pending: status.pending,

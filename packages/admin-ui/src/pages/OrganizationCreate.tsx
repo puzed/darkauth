@@ -8,7 +8,11 @@ import adminApiService from "@/services/api";
 
 export default function OrganizationCreate() {
   const navigate = useNavigate();
-  const [draft, setDraft] = useState<OrganizationDraft>({ name: "", slug: "", forceOtp: false });
+  const [draft, setDraft] = useState<OrganizationDraft>({
+    name: "",
+    slug: "",
+    authenticationPolicy: "default",
+  });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -24,7 +28,7 @@ export default function OrganizationCreate() {
       const organization = await adminApiService.createOrganization({
         name: draft.name.trim(),
         slug: draft.slug.trim() || undefined,
-        forceOtp: draft.forceOtp,
+        authenticationPolicy: draft.authenticationPolicy,
       });
       toast({ title: "Organization created", tone: "success" });
       navigate(

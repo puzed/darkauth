@@ -302,6 +302,13 @@
       "when": 1797946003000,
       "tag": "0044_client_require_two_factor",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797946004000,
+      "tag": "0045_authentication_policy",
+      "breakpoints": true
     }
   ]
 }

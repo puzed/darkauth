@@ -85,9 +85,10 @@ test.describe('User - OTP - Required by a client', () => {
     const adminPage = await (await browser.newContext()).newPage()
     await ensureAdminDashboard(adminPage, servers, admin)
     await adminPage.goto(`${servers.adminUrl}/clients/vault-app?tab=sign-in`)
-    const setting = adminPage.getByRole('checkbox', { name: 'Require two-factor authentication' })
-    await expect(setting).not.toBeChecked()
+    const setting = adminPage.getByRole('combobox', { name: 'Authentication policy' })
+    await expect(setting).toHaveText('Default')
     await setting.click()
+    await adminPage.getByRole('option', { name: 'Authenticator code required' }).click()
     const saved = adminPage.waitForResponse(
       (response) =>
         response.request().method() === 'PUT' && response.url().endsWith('/admin/clients/vault-app')
@@ -95,7 +96,7 @@ test.describe('User - OTP - Required by a client', () => {
     await adminPage.getByRole('button', { name: 'Save changes' }).click()
     expect((await saved).ok()).toBe(true)
     await adminPage.goto(`${servers.adminUrl}/clients/vault-app?tab=sign-in`)
-    await expect(setting).toBeChecked()
+    await expect(setting).toHaveText('Authenticator code required')
     await adminPage.context().close()
 
     const user = {

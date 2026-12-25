@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod/v4";
+import { authenticationPolicyValues } from "../../db/schema.ts";
 import { ForbiddenError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { parseClientScopeDefinitions } from "../../utils/clientScopes.ts";
@@ -35,6 +36,7 @@ const ClientResponseSchema = z.object({
   requireOrganizationSelection: z.boolean(),
   rememberConsent: z.boolean(),
   requireTwoFactor: z.boolean(),
+  authenticationPolicy: z.enum(authenticationPolicyValues),
   allowedJweAlgs: z.array(z.string()),
   allowedJweEncs: z.array(z.string()),
   redirectUris: z.array(z.string()),

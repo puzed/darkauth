@@ -1,8 +1,14 @@
-import { Checkbox, Field, FieldGrid, Input } from "@DarkAuth/ui";
+import { Field, FieldGrid, Input } from "@DarkAuth/ui";
 import { useState } from "react";
 import { slugify } from "@/lib/slug";
+import type { AuthenticationPolicy } from "@/services/api";
+import AuthenticationPolicyField from "./AuthenticationPolicyField";
 
-export type OrganizationDraft = { name: string; slug: string; forceOtp: boolean };
+export type OrganizationDraft = {
+  name: string;
+  slug: string;
+  authenticationPolicy: AuthenticationPolicy;
+};
 
 export default function OrganizationFields({
   draft,
@@ -45,12 +51,11 @@ export default function OrganizationFields({
           />
         </Field>
       </FieldGrid>
-      <Checkbox
-        label="Require two-factor authentication"
-        hint="Every member must set it up before they can continue."
-        checked={draft.forceOtp}
+      <AuthenticationPolicyField
+        organization
+        value={draft.authenticationPolicy}
+        onChange={(authenticationPolicy) => onChange({ ...draft, authenticationPolicy })}
         disabled={disabled}
-        onCheckedChange={(forceOtp) => onChange({ ...draft, forceOtp })}
       />
     </>
   );

@@ -25,6 +25,14 @@ Applications should validate:
 - Organization claims when the app is organization-scoped.
 - Roles or permissions when the app uses RBAC.
 
+## Authentication evidence
+
+DarkAuth sets `acr` to `mfa` when the sign-in includes a verified passkey or a password and a completed authenticator challenge. The ID token’s `amr` array records `pwd` for password and `otp` for authenticator or backup code verification. A user-verified passkey sign-in adds `passkey` and `mfa`. The `passkey` value is specific to DarkAuth. It conveys no guarantee about PRF support, hardware binding, or whether the credential is synced.
+
+Choose **Phishing-resistant authentication** in client settings if a verified passkey is required. A generic MFA claim also covers password and code sign-in. An encryption unlock step cannot satisfy a sign-in requirement.
+
+When policy demands additional interaction, silent authorization returns `login_required`. If a grant no longer meets policy, the token endpoint returns `invalid_grant`. Start a new interactive authorization request.
+
 ## Refresh
 
 DarkAuth rotates refresh credentials. A refresh token should be single use. Reuse of an already-consumed refresh token is suspicious and should fail.

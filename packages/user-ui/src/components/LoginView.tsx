@@ -1,20 +1,14 @@
 import { useEffect, useState } from "react";
-import Login from "./Login";
-
-type SessionData = {
-  sub: string;
-  name?: string;
-  email?: string;
-  passwordResetRequired?: boolean;
-  keyState?: "locked" | "unlocked" | "setup_required";
-  organizationId?: string;
-  organizationSlug?: string;
-};
+import type { ClientAuthenticationRequirements } from "../services/authenticationPolicy";
+import Login, { type LoginSession } from "./Login";
 
 export default function LoginView(props?: {
   options?: unknown;
   onSwitchToRegister?: () => void;
-  onLogin?: (session: SessionData) => void;
+  onLogin?: (session: LoginSession) => void;
+  clientAuthentication?: ClientAuthenticationRequirements;
+  signInMethod?: "verifiedPasskey" | "password";
+  onChooseOtherMethod?: () => void;
 }) {
   const [brandingReady, setBrandingReady] = useState(() =>
     Boolean(window.__APP_CONFIG__?.branding)
@@ -56,6 +50,9 @@ export default function LoginView(props?: {
     <Login
       onLogin={props?.onLogin || (() => {})}
       onSwitchToRegister={props?.onSwitchToRegister || (() => {})}
+      clientAuthentication={props?.clientAuthentication}
+      signInMethod={props?.signInMethod}
+      onChooseOtherMethod={props?.onChooseOtherMethod}
       skipClientCheck
     />
   );

@@ -28,6 +28,7 @@ import {
 import { Plus, X } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import AuthenticationPolicyField from "@/components/AuthenticationPolicyField";
 import BackLink from "@/components/BackLink";
 import PageStatus from "@/components/PageStatus";
 import { useResource } from "@/hooks/useResource";
@@ -35,7 +36,7 @@ import { attempt, errorMessage } from "@/lib/attempt";
 import { type EncodedFile, encodeFile } from "@/lib/files";
 import { formatDuration, splitList } from "@/lib/format";
 import { slugify } from "@/lib/slug";
-import adminApiService, { type Client } from "@/services/api";
+import adminApiService, { type Client, resolveAuthenticationPolicy } from "@/services/api";
 import styles from "./ClientEdit.module.css";
 
 type ScopeRow = { id: string; key: string; description: string };
@@ -73,7 +74,10 @@ function draftFrom(client: Client | null) {
     clientKeyScope: client?.clientKeyScope || "organization",
     requireOrganizationSelection: client?.requireOrganizationSelection ?? true,
     rememberConsent: client?.rememberConsent ?? true,
-    requireTwoFactor: client?.requireTwoFactor ?? false,
+    authenticationPolicy: resolveAuthenticationPolicy(
+      client?.authenticationPolicy,
+      client?.requireTwoFactor
+    ),
     showOnUserDashboard: client?.showOnUserDashboard ?? false,
     dashboardAutoLogin: client?.dashboardAutoLogin ?? false,
     dashboardPosition: String(client?.dashboardPosition ?? 0),
@@ -119,7 +123,7 @@ function payloadFrom(draft: ClientDraft) {
     clientKeyScope: draft.clientKeyScope,
     requireOrganizationSelection: draft.requireOrganizationSelection,
     rememberConsent: draft.rememberConsent,
-    requireTwoFactor: draft.requireTwoFactor,
+    authenticationPolicy: draft.authenticationPolicy,
     showOnUserDashboard: draft.showOnUserDashboard,
     dashboardAutoLogin: draft.dashboardAutoLogin,
     dashboardPosition: Number(draft.dashboardPosition || "0"),
@@ -218,7 +222,15 @@ export default function ClientEdit({ mode = "edit" }: { mode?: "create" | "edit"
           navigate(`/clients/${encodeURIComponent(created.clientId)}`);
         }
       } else {
-        await adminApiService.updateClient(clientId, payload);
+        const savedPolicy = resolveAuthenticationPolicy(
+          client?.authenticationPolicy,
+          client?.requireTwoFactor
+        );
+        await adminApiService.updateClient(clientId, {
+          ...payload,
+          authenticationPolicy:
+            payload.authenticationPolicy === savedPolicy ? undefined : payload.authenticationPolicy,
+        });
         await reload();
         toast({ title: "Client saved", tone: "success" });
       }
@@ -392,12 +404,10 @@ export default function ClientEdit({ mode = "edit" }: { mode?: "create" | "edit"
                 disabled={submitting}
                 onCheckedChange={(rememberConsent) => change({ rememberConsent })}
               />
-              <Checkbox
-                label="Require two-factor authentication"
-                hint="People must set up and use an authenticator app to sign in to this app."
-                checked={draft.requireTwoFactor}
+              <AuthenticationPolicyField
+                value={draft.authenticationPolicy}
+                onChange={(authenticationPolicy) => change({ authenticationPolicy })}
                 disabled={submitting}
-                onCheckedChange={(requireTwoFactor) => change({ requireTwoFactor })}
               />
               <Checkbox
                 label="Require PKCE"

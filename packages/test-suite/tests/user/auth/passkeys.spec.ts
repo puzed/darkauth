@@ -3,7 +3,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { eq } from 'drizzle-orm'
 import { initOtp, verifyOtpSetup } from '@DarkAuth/api/src/models/otp.ts'
 import { base32, totp } from '@DarkAuth/api/src/utils/totp.ts'
-import { users } from '@DarkAuth/api/src/db/schema.ts'
+import { createClient } from '@DarkAuth/api/src/models/clients.ts'
+import { users, organizations } from '@DarkAuth/api/src/db/schema.ts'
 import { FIXED_TEST_ADMIN, createTestUser } from '../../../fixtures/testData.js'
 import { createUserViaAdmin } from '../../../setup/helpers/auth.js'
 import { installDarkAuth } from '../../../setup/install.js'
@@ -30,7 +31,7 @@ test.beforeEach(async ({ browserName, page }) => {
     const request = route.request()
     const response = await route.fetch({
       url: request.url().replace(browserUrl, servers.userUrl),
-      headers: { origin: servers.userUrl },
+      headers: { ...request.headers(), origin: servers.userUrl },
       maxRedirects: 0,
     })
     await route.fulfill({ response })
@@ -77,6 +78,23 @@ test('password sign-in remains available after cancelling the passkey prompt', a
   await passwordSignIn(page, false)
 })
 
+async function addAuthenticator(page: Page, hasPrf: boolean) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      ctap2Version: 'ctap2_1',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+      hasPrf,
+    },
+  })
+}
+
 test.describe('Virtual authenticators', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium provides virtual authenticator controls')
 
@@ -87,20 +105,7 @@ test.describe('Virtual authenticators', () => {
   ]) {
     test(`passkey sign-in with a ${hasPrf ? 'PRF-capable' : 'sign-in-only'} authenticator${otp ? ' and OTP' : ''}`, async ({ page, browser }) => {
       test.setTimeout(60000)
-      const cdp = await page.context().newCDPSession(page)
-      await cdp.send('WebAuthn.enable')
-      await cdp.send('WebAuthn.addVirtualAuthenticator', {
-        options: {
-          protocol: 'ctap2',
-          ctap2Version: 'ctap2_1',
-          transport: 'internal',
-          hasResidentKey: true,
-          hasUserVerification: true,
-          isUserVerified: true,
-          automaticPresenceSimulation: true,
-          hasPrf,
-        },
-      })
+      await addAuthenticator(page, hasPrf)
       if (otp) {
         await page.addInitScript(() => {
           const create = navigator.credentials.create.bind(navigator.credentials)
@@ -183,4 +188,69 @@ test.describe('Virtual authenticators', () => {
       }
     })
   }
+})
+
+test('flexible organization MFA offers authenticator setup after password sign-in', async ({ page }) => {
+  const { user } = await passwordSignIn(page)
+  await page.context().clearCookies()
+  await servers.getContext().db.update(organizations).set({ authenticationPolicy: 'mfa' })
+  await page.goto(browserUrl + '/login')
+  await page.locator('input[type=email]').fill(user.email)
+  await page.locator('input[type=password]').fill(user.password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Complete multi-factor sign-in' })).toBeVisible()
+  const hasWebAuthn = await page.evaluate(() => typeof PublicKeyCredential !== 'undefined' && !!navigator.credentials)
+  const passkey = page.getByRole('button', { name: /verified passkey/i })
+  if (hasWebAuthn) {
+    await expect(passkey).toBeVisible()
+  } else {
+    await expect(passkey).toHaveCount(0)
+    await expect(page.getByText('This browser does not support passkey sign-in.')).toBeVisible()
+  }
+  const setup = page.waitForResponse(response => response.url().endsWith('/otp/setup/init'))
+  await page.getByRole('button', { name: 'Use an authenticator app' }).click()
+  await expect(page).toHaveURL(/\/otp\/setup/)
+  const setupResponse = await setup
+  expect(setupResponse.status()).toBe(200)
+  const { secret } = await setupResponse.json()
+  const { code } = totp(base32.decode(secret), Math.floor(Date.now() / 1000), 30, 6, 'sha1')
+  await page.getByPlaceholder('123456').fill(code)
+  await page.getByRole('button', { name: 'Verify', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Your apps' })).toBeVisible()
+})
+
+test('a verified sign-in-only passkey satisfies a phishing-resistant client', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Uses Chromium virtual authenticator controls')
+  test.setTimeout(60000)
+  await addAuthenticator(page, false)
+  const { sub } = await passwordSignIn(page)
+  await page.goto(browserUrl + '/security')
+  await page.getByRole('button', { name: /Passkeys/i }).first().click()
+  await page.getByRole('button', { name: 'Create passkey' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Passkey name').fill('Sign-in only')
+  await dialog.getByRole('button', { name: 'Create passkey' }).click()
+  await expect(page.getByText(/Signs you in only/)).toBeVisible()
+  const redirectUri = 'https://app.example.test/callback'
+  await createClient(servers.getContext(), {
+    name: 'Strict App', clientId: 'strict-app', type: 'public', authenticationPolicy: 'phishing_resistant',
+    tokenEndpointAuthMethod: 'none', redirectUris: [redirectUri], requireOrganizationSelection: false,
+    grantTypes: ['authorization_code'], scopes: ['openid', 'profile'],
+  })
+  await page.route(redirectUri + '**', route => route.fulfill({ contentType: 'text/html', body: 'Signed in' }))
+  const query = new URLSearchParams({
+    client_id:'strict-app', redirect_uri:redirectUri,response_type:'code',scope:'openid profile',
+    state:'strict',code_challenge:createHash('sha256').update('v'.repeat(43)).digest('base64url'), code_challenge_method:'S256',
+  })
+  await page.goto(browserUrl + '/authorize?' + query)
+  await page.getByRole('button', {name: 'Sign out and use a verified passkey'}).click()
+  await expect(page.locator('input[type=password]')).toHaveCount(0)
+  const start = page.waitForResponse(response => response.url().endsWith('/webauthn/login/start'))
+  await page.getByRole('button', {name: /Sign in with .*passkey/i}).click()
+  expect((await (await start).json()).public_key.userVerification).toBe('required')
+  await page.getByRole('button', {name: 'Authorize', exact: true}).click()
+  await expect(page).toHaveURL(/^https:\/\/app\.example\.test\/callback\?.*code=/)
+  const session = await page.request.get(servers.userUrl + '/api/user/session')
+  expect(await session.json()).toMatchObject({sub,passkeyUserVerified:true,otpVerified:false,keyState:'locked'})
 })

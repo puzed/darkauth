@@ -117,6 +117,7 @@ export interface Services {
       verified: boolean;
       authenticationInfo: {
         newCounter: number;
+        userVerified?: boolean;
       };
     }>;
   };
@@ -361,6 +362,7 @@ export interface SessionData {
   otpRequired?: boolean;
   otpVerified?: boolean;
   passwordVerified?: boolean;
+  passkeyUserVerified?: boolean;
   signInId?: string;
   parentSignInId?: string;
   signInCreatedAt?: string;

@@ -7,11 +7,17 @@ import type { Context, ControllerSchema } from "../../types.ts";
 import { readBody, sendJsonValidated } from "../../utils/http.ts";
 import { isAllowedRedirectUri } from "../../utils/redirectUris.ts";
 
-const ErrorSchema = z.enum(["invalid_request", "interaction_required", "consent_required"]);
+const ErrorSchema = z.enum([
+  "invalid_request",
+  "interaction_required",
+  "consent_required",
+  "login_required",
+]);
 const ERROR_DESCRIPTIONS = {
   invalid_request: "Authorization request has expired",
   interaction_required: "User interaction is required to unlock encrypted app access",
   consent_required: "User approval is required",
+  login_required: "Sign-in is required",
 } as const;
 const RequestSchema = z.object({
   client_id: z.string().min(1),

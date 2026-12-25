@@ -19,7 +19,7 @@ Feature specifications describe durable capabilities.
 - [`features/oidc-and-clients.md`](features/oidc-and-clients.md): provider endpoints, client registration, tokens, logout, and ZK delivery.
 - [`features/organizations-and-rbac.md`](features/organizations-and-rbac.md): organizations, memberships, roles, and permissions.
 - [`features/enterprise-federation-and-scim.md`](features/enterprise-federation-and-scim.md): enterprise OIDC connections and SCIM provisioning.
-- [`features/otp-and-passkeys.md`](features/otp-and-passkeys.md): OTP, backup codes, WebAuthn, and trusted devices.
+- [`features/otp-and-passkeys.md`](features/otp-and-passkeys.md): organization and client authentication policies, OTP, backup codes, WebAuthn, and trusted devices.
 - [`features/account-and-email.md`](features/account-and-email.md): profile changes, verification, email delivery, and account recovery.
 - [`features/user-portal.md`](features/user-portal.md): user dashboard, profile, organizations, connected identities, and account security.
 - [`features/administration.md`](features/administration.md): installer and administration surfaces.

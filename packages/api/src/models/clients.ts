@@ -1,11 +1,16 @@
 import { asc, count, desc, eq, ilike, or } from "drizzle-orm";
-import { clients } from "../db/schema.ts";
+import { type AuthenticationPolicy, clients } from "../db/schema.ts";
 import { NotFoundError, ValidationError } from "../errors.ts";
 import type { Context } from "../types.ts";
 import {
   type ClientScopeDefinition,
   serializeClientScopeDefinitions,
 } from "../utils/clientScopes.ts";
+
+import {
+  authenticationPolicyUpdate,
+  newAuthenticationPolicy,
+} from "./authenticationPolicySettings.ts";
 
 export async function deleteClient(context: Context, clientId: string) {
   if (!clientId) throw new ValidationError("Client ID is required");
@@ -76,6 +81,7 @@ export async function listClients(
           requireOrganizationSelection: clients.requireOrganizationSelection,
           rememberConsent: clients.rememberConsent,
           requireTwoFactor: clients.requireTwoFactor,
+          authenticationPolicy: clients.authenticationPolicy,
           allowedJweAlgs: clients.allowedJweAlgs,
           allowedJweEncs: clients.allowedJweEncs,
           redirectUris: clients.redirectUris,
@@ -114,6 +120,7 @@ export async function listClients(
           requireOrganizationSelection: clients.requireOrganizationSelection,
           rememberConsent: clients.rememberConsent,
           requireTwoFactor: clients.requireTwoFactor,
+          authenticationPolicy: clients.authenticationPolicy,
           allowedJweAlgs: clients.allowedJweAlgs,
           allowedJweEncs: clients.allowedJweEncs,
           redirectUris: clients.redirectUris,
@@ -173,6 +180,7 @@ export async function createClient(
     requireOrganizationSelection?: boolean;
     rememberConsent?: boolean;
     requireTwoFactor?: boolean;
+    authenticationPolicy?: AuthenticationPolicy;
     allowedJweAlgs?: string[];
     allowedJweEncs?: string[];
     redirectUris?: string[];
@@ -202,6 +210,10 @@ export async function createClient(
       clientSecretEnc = null;
     }
   }
+  const authenticationPolicy = newAuthenticationPolicy(
+    data.authenticationPolicy,
+    data.requireTwoFactor
+  );
   const row = {
     clientId: data.clientId,
     name: data.name,
@@ -225,7 +237,8 @@ export async function createClient(
     clientKeyScope,
     requireOrganizationSelection: data.requireOrganizationSelection ?? true,
     rememberConsent: data.rememberConsent ?? true,
-    requireTwoFactor: data.requireTwoFactor ?? false,
+    requireTwoFactor: authenticationPolicy === "otp",
+    authenticationPolicy,
     allowedJweAlgs: data.allowedJweAlgs ?? [],
     allowedJweEncs: data.allowedJweEncs ?? [],
     redirectUris: data.redirectUris ?? [],
@@ -264,7 +277,18 @@ export async function updateClient(
   const nextType = updates.type ?? existing.type;
   const nextAuthMethod = nextType === "public" ? "none" : "client_secret_basic";
   const needsSecret = nextType === "confidential" || nextAuthMethod === "client_secret_basic";
-  const { scopes: scopeUpdates, ...baseUpdates } = updates;
+  const {
+    scopes: scopeUpdates,
+    authenticationPolicy: requestedPolicy,
+    requireTwoFactor,
+    ...baseUpdates
+  } = updates;
+  const { authenticationPolicy, legacyOtp } = authenticationPolicyUpdate(
+    clients.authenticationPolicy,
+    clients.requireTwoFactor,
+    requestedPolicy,
+    requireTwoFactor
+  );
   const nextKeyDeliveryVersion =
     (updates.keyDeliveryVersion as "v1-drk" | "v2" | undefined) ??
     (existing.keyDeliveryVersion as "v1-drk" | "v2");
@@ -298,7 +322,12 @@ export async function updateClient(
 
   await context.db
     .update(clients)
-    .set({ ...patch, updatedAt: new Date() })
+    .set({
+      ...patch,
+      authenticationPolicy,
+      requireTwoFactor: legacyOtp,
+      updatedAt: new Date(),
+    })
     .where(eq(clients.clientId, clientId));
   return { success: true } as const;
 }

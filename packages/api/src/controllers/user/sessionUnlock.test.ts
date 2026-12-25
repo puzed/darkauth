@@ -642,6 +642,20 @@ test("expired authorization requests are returned to the client's registered red
       "interaction_required"
     );
 
+    const loginRequired = await call(postAuthorizeRestart, context, {
+      method: "POST",
+      url: "/authorize/restart",
+      body: new URLSearchParams({
+        client_id: "atlas",
+        redirect_uri: "https://atlas.example/callback",
+        state: "state-2",
+        error: "login_required",
+      }),
+    });
+    const loginTarget = new URL((loginRequired.json as { redirect_url: string }).redirect_url);
+    assert.equal(loginTarget.searchParams.get("error"), "login_required");
+    assert.equal(loginTarget.searchParams.get("state"), "state-2");
+
     await assert.rejects(
       call(postAuthorizeRestart, context, {
         method: "POST",
@@ -854,6 +868,67 @@ test("clients that require two-factor only issue codes to verified sessions", as
     assert.equal((await finalize(strict, { approve: "true", automatic: "true" })).statusCode, 200);
     const verifiedSilent = await authorize(context, { prompt: "none" });
     assert.equal(verifiedSilent.searchParams.get("error"), null);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("phishing-resistant client requires verified passkey for silent and interactive approval", async () => {
+  const { context, cleanup } = await createContext();
+  try {
+    await createUser(context);
+    const passwordAndOtp = { ...signIn("sign-in-a"), passwordVerified: true };
+    await insertSession(context, "current", passwordAndOtp);
+    await createClient(context, {
+      clientId: "atlas",
+      name: "Atlas",
+      type: "confidential",
+      requirePkce: false,
+      requireOrganizationSelection: false,
+      redirectUris: ["https://atlas.example/callback"],
+      scopes: ["openid", "profile"],
+      authenticationPolicy: "phishing_resistant",
+    });
+    await recordUserClientConsent(context, {
+      userSub: "user-sub",
+      clientId: "atlas",
+      scope: "openid profile",
+      organizationId: null,
+    });
+    const request = await authorize(context, {});
+    assert.equal(request.searchParams.get("authentication_policy"), "phishing_resistant");
+    const finalize = (url: URL, approve = "true") =>
+      call(postAuthorizeFinalize, context, {
+        method: "POST",
+        url: "/authorize/finalize",
+        sessionId: "current",
+        body: new URLSearchParams({
+          request_id: url.searchParams.get("request_id") as string,
+          approve,
+          automatic: "true",
+        }),
+      });
+    assert.equal(
+      (await authorize(context, { prompt: "none" })).searchParams.get("error"),
+      "login_required"
+    );
+    await assert.rejects(finalize(request), { code: "passkey_required", statusCode: 403 });
+    assert.equal(
+      ((await finalize(await authorize(context, {}), "false")).json as { error: string }).error,
+      "access_denied"
+    );
+    assert.deepEqual(await context.db.query.authCodes.findMany(), []);
+
+    const passkey = { ...signIn("sign-in-b"), otpVerified: false, passkeyUserVerified: true };
+    await updateSession(context, "current", passkey);
+    const silent = await authorize(context, { prompt: "none" });
+    assert.equal(silent.searchParams.get("error"), null);
+    await updateSession(context, "current", passwordAndOtp);
+    await assert.rejects(finalize(silent), { code: "login_required", statusCode: 403 });
+    await updateSession(context, "current", passkey);
+    assert.equal((await finalize(silent)).statusCode, 200);
+    const issued = await context.db.query.authCodes.findFirst();
+    assert.equal(issued?.signInId, "sign-in-b");
   } finally {
     await cleanup();
   }

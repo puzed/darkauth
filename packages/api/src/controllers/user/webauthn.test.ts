@@ -21,7 +21,7 @@ import {
   createWebAuthnCredential,
 } from "../../models/webauthn.ts";
 import { setSetting } from "../../services/settings.ts";
-import type { Context } from "../../types.ts";
+import type { Context, SessionData } from "../../types.ts";
 import { toBase64Url } from "../../utils/crypto.ts";
 import { deleteKeyEnvelope } from "./keybag.ts";
 import {
@@ -267,6 +267,9 @@ test("webauthn registration finish verifies and stores PRF-capable credentials",
     assert.equal(body.credential.credential_id, "credential-created");
     assert.equal(body.credential.prf_supported, true);
     assert.equal(body.credential.can_unlock, false);
+    const session = await context.db.query.sessions.findFirst();
+    assert.ok(session);
+    assert.equal((session.data as SessionData).passkeyUserVerified, undefined);
   } finally {
     await cleanup();
   }
@@ -295,6 +298,7 @@ test("webauthn login finish creates a key-locked user session", async () => {
       publicKey: Buffer.from("public-key"),
       signCount: 2,
       prfSupported: false,
+      userVerified: true,
     });
     await context.db.insert(otpConfigs).values({
       cohort: "user",
@@ -302,36 +306,43 @@ test("webauthn login finish creates a key-locked user session", async () => {
       secretEnc: Buffer.from("secret"),
       verified: true,
     });
-    const challenge = await createWebAuthnChallenge(context, { type: "login" });
+    let userVerified = false;
+    const verificationRequirements: boolean[] = [];
     context.services.webauthn = {
-      verifyAuthenticationResponse: async () => ({
-        verified: true,
-        authenticationInfo: { newCounter: 3 },
-      }),
+      verifyAuthenticationResponse: async (options) => {
+        const { requireUserVerification } = options as { requireUserVerification: boolean };
+        verificationRequirements.push(requireUserVerification);
+        return { verified: true, authenticationInfo: { newCounter: 3, userVerified } };
+      },
+    };
+    const finish = async (challengeId: string) => {
+      const response = createResponse();
+      await postWebAuthnLoginFinish(
+        context,
+        createRequest({
+          url: "/webauthn/login/finish",
+          body: {
+            challenge_id: challengeId,
+            response: {
+              id: "credential-login",
+              rawId: "credential-login",
+              response: {
+                clientDataJSON: "abc",
+                authenticatorData: "def",
+                signature: "sig",
+              },
+              clientExtensionResults: {},
+              type: "public-key",
+            },
+          },
+        }),
+        response
+      );
+      return response;
     };
 
-    const response = createResponse();
-    await postWebAuthnLoginFinish(
-      context,
-      createRequest({
-        url: "/webauthn/login/finish",
-        body: {
-          challenge_id: challenge.challengeId,
-          response: {
-            id: "credential-login",
-            rawId: "credential-login",
-            response: {
-              clientDataJSON: "abc",
-              authenticatorData: "def",
-              signature: "sig",
-            },
-            clientExtensionResults: {},
-            type: "public-key",
-          },
-        },
-      }),
-      response
-    );
+    const challenge = await createWebAuthnChallenge(context, { type: "login" });
+    const response = await finish(challenge.challengeId);
     const body = response.json as {
       sub: string;
       key_state: string;
@@ -344,7 +355,8 @@ test("webauthn login finish creates a key-locked user session", async () => {
     assert.match(String(response.getHeader("set-cookie")), /__Host-DarkAuth-User=/);
     const session = await context.db.query.sessions.findFirst();
     assert.equal((session?.data as { otpRequired?: boolean } | undefined)?.otpRequired, true);
-    assert.equal((session?.data as { otpVerified?: boolean } | undefined)?.otpVerified, false);
+    assert.equal((session?.data as SessionData | undefined)?.otpVerified, false);
+    assert.equal((session?.data as SessionData | undefined)?.passkeyUserVerified, undefined);
     await assert.rejects(
       postWebAuthnPrfStart(
         context,
@@ -357,6 +369,33 @@ test("webauthn login finish creates a key-locked user session", async () => {
       ),
       /OTP verification required/
     );
+    const start = createResponse();
+    await postWebAuthnLoginStart(
+      context,
+      createRequest({
+        url: "/webauthn/login/start",
+        body: { require_user_verification: true },
+      }),
+      start
+    );
+    const strict = start.json as {
+      challenge_id: string;
+      public_key: { userVerification: string };
+    };
+    assert.equal(strict.public_key.userVerification, "required");
+    await assert.rejects(finish(strict.challenge_id), /WebAuthn authentication failed/);
+    assert.equal((await context.db.query.sessions.findMany()).length, 1);
+
+    userVerified = true;
+    const verified = await finish(strict.challenge_id);
+    assert.equal(verified.statusCode, 200);
+    assert.deepEqual(verificationRequirements, [false, true, true]);
+    const verifiedSession = (await context.db.query.sessions.findMany()).find(
+      (candidate) => candidate.id !== session?.id
+    );
+    assert.ok(verifiedSession);
+    assert.equal((verifiedSession.data as SessionData).passkeyUserVerified, true);
+    assert.equal((verifiedSession.data as SessionData).otpRequired, true);
   } finally {
     await cleanup();
   }
@@ -398,11 +437,12 @@ test("PRF uses a scoped assertion and preserves the signed-in session", async ()
       prfSalt: Buffer.from("login-prf-salt-32-byte-value!!"),
       prfResultConfirmed: true,
     });
+    let userVerified = false;
     const challenge = await createWebAuthnChallenge(context, { type: "login" });
     context.services.webauthn = {
       verifyAuthenticationResponse: async () => ({
         verified: true,
-        authenticationInfo: { newCounter: 3 },
+        authenticationInfo: { newCounter: 3, userVerified },
       }),
     };
 
@@ -534,6 +574,7 @@ test("PRF uses a scoped assertion and preserves the signed-in session", async ()
       /Passkey PRF key envelopes are disabled/
     );
     await setSetting(context, "users.scim.allow_passkey_prf_envelopes", true);
+    userVerified = true;
     const prfFinishResponse = createResponse();
     await postWebAuthnPrfFinish(context, createRequest(prfFinishRequest), prfFinishResponse);
     assert.deepEqual(prfFinishResponse.json, { key_state: "unlocked" });
@@ -543,7 +584,8 @@ test("PRF uses a scoped assertion and preserves the signed-in session", async ()
     );
     assert.ok(updatedSession);
     assert.equal(updatedSession.id, session.id);
-    assert.equal((updatedSession.data as { keyState?: string }).keyState, "unlocked");
+    assert.equal((updatedSession.data as SessionData).keyState, "unlocked");
+    assert.equal((updatedSession.data as SessionData).passkeyUserVerified, undefined);
     await assert.rejects(
       postWebAuthnPrfFinish(context, createRequest(prfFinishRequest), createResponse()),
       /WebAuthn challenge not found/

@@ -184,6 +184,7 @@ export async function createPersonalOrganizationForUser(
         slug: created.slug,
         name: created.name,
         forceOtp: created.forceOtp,
+        authenticationPolicy: created.authenticationPolicy,
         membershipId: membership.id,
         status: membership.status,
       };
@@ -215,6 +216,7 @@ export async function listOrganizationsForUser(context: Context, userSub: string
       slug: organizations.slug,
       name: organizations.name,
       forceOtp: organizations.forceOtp,
+      authenticationPolicy: organizations.authenticationPolicy,
       membershipId: organizationMembers.id,
       status: organizationMembers.status,
     })
@@ -264,6 +266,7 @@ export async function getOrganizationForUser(
       slug: organizations.slug,
       name: organizations.name,
       forceOtp: organizations.forceOtp,
+      authenticationPolicy: organizations.authenticationPolicy,
       membershipId: organizationMembers.id,
       status: organizationMembers.status,
     })
@@ -335,6 +338,7 @@ export async function createOrganization(
           slug,
           name,
           forceOtp: data.forceOtp === true,
+          authenticationPolicy: data.forceOtp ? "otp" : "default",
           createdByUserSub: userSub,
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -357,6 +361,7 @@ export async function createOrganization(
       slug: created.slug,
       name: created.name,
       forceOtp: created.forceOtp,
+      authenticationPolicy: created.authenticationPolicy,
       membershipId: membership.id,
       status: membership.status,
     };

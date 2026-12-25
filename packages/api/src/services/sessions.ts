@@ -407,11 +407,17 @@ export async function requireSession(
   if (!isAdmin && sessionData.sub) {
     const url = new URL(request.url || "", `http://${request.headers.host}`);
     const path = url.pathname || "";
-    const otpAllowed = path.startsWith("/otp/") || path === "/logout" || path === "/session";
-    const { isUserOtpRequired } = await import("../models/rbac.ts");
-    const otpRequired = await isUserOtpRequired(context, sessionData.sub);
-    if (otpRequired && !sessionData.otpVerified && !otpAllowed) {
-      throw new UnauthorizedError("OTP verification required");
+    if (!["/logout", "/session", "/otp/status", "/authorize/finalize"].includes(path)) {
+      const { getAuthenticationRequirements } = await import("../models/authenticationPolicy.ts");
+      const requirements = await getAuthenticationRequirements(
+        context,
+        sessionData.sub,
+        sessionData
+      );
+      if (requirements.passkeyRequired) throw new UnauthorizedError("Verified passkey required");
+      if (requirements.otpRequired && !sessionData.otpVerified && !path.startsWith("/otp/")) {
+        throw new UnauthorizedError("OTP verification required");
+      }
     }
   }
 
@@ -558,7 +564,7 @@ export async function getSignInAuthentication(
   sub: string,
   signInId?: string | null
 ) {
-  if (!signInId) return { otpVerified: false, passwordVerified: false };
+  if (!signInId) return { otpVerified: false, passwordVerified: false, passkeyUserVerified: false };
   const row = await context.db.query.sessions.findFirst({
     where: and(
       eq(sessions.userSub, sub),
@@ -572,6 +578,7 @@ export async function getSignInAuthentication(
   return {
     otpVerified: data?.otpVerified === true,
     passwordVerified: data?.passwordVerified === true,
+    passkeyUserVerified: data?.passkeyUserVerified === true,
   };
 }
 
@@ -635,23 +642,6 @@ export async function getActorFromRefreshToken(
   });
   if (!session) return null;
   return { adminId: session.adminId, userSub: session.userSub };
-}
-
-export async function getRefreshTokenSessionData(
-  context: Context,
-  refreshToken: string
-): Promise<SessionData | null> {
-  const refreshTokenHash = sha256Base64Url(refreshToken);
-  const now = new Date();
-  const session = await context.db.query.sessions.findFirst({
-    where: and(
-      eq(sessions.refreshToken, refreshTokenHash),
-      isNull(sessions.refreshTokenConsumedAt),
-      gt(sessions.refreshTokenExpiresAt, now)
-    ),
-  });
-  if (!session) return null;
-  return session.data as SessionData;
 }
 
 export async function getActiveRefreshTokenSession(context: Context, refreshToken: string) {

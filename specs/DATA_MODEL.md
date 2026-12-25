@@ -6,7 +6,7 @@ The canonical schema is `packages/api/src/db/schema.ts`. This document groups ta
 
 - `settings`: named shared configuration, metadata, defaults, and secure-value markers.
 - `jwks`: public signing JWKs and encrypted private JWK material.
-- `clients`: OIDC client registration, redirect and logout URIs, grants, scopes, PKCE, two-factor requirement, token lifetimes, dashboard metadata, and ZK delivery policy.
+- `clients`: OIDC client registration, redirect and logout URIs, grants, scopes, PKCE, authentication policy, token lifetimes, dashboard metadata, and ZK delivery policy.
 
 Private signing keys and confidential client secrets are ciphertext at rest. The KEK derivation passphrase remains outside the database.
 
@@ -44,7 +44,7 @@ Authorization completion must copy only validated state from `pending_auth`. Aut
 
 ## Organizations and authorization
 
-- `organizations`: organization identity and policy such as forced OTP.
+- `organizations`: organization identity and authentication policy.
 - `organization_members`: unique user membership with `active`, `invited`, or `suspended` status.
 - `permissions`: stable permission keys.
 - `roles`: named permission sets and default/system assignment policy.

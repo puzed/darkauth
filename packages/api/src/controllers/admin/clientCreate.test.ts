@@ -168,6 +168,8 @@ describe("admin clientCreate controller", () => {
     assert.equal(json.dashboardIconMode, "letter");
     assert.equal(json.requirePkce, true);
     assert.equal(json.clientKeyScope, "organization");
+    assert.equal(json.authenticationPolicy, "default");
+    assert.equal(json.requireTwoFactor, false);
     assert.deepEqual(json.allowedJweAlgs, []);
     assert.deepEqual(json.allowedJweEncs, []);
     assert.deepEqual(json.redirectUris, []);
@@ -179,6 +181,31 @@ describe("admin clientCreate controller", () => {
       { key: "profile", description: "Access profile information" },
       { key: "email" },
     ]);
+  });
+
+  test("validates and returns explicit authentication policies", async () => {
+    const context = createContext();
+    const body = { clientId: "client-auth", name: "Auth Client", type: "public" };
+    const response = createMockResponse();
+
+    await createClient(
+      context,
+      createRequest({ ...body, authenticationPolicy: "mfa" }) as IncomingMessage,
+      response as unknown as ServerResponse
+    );
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json.authenticationPolicy, "mfa");
+    assert.equal(response.json.requireTwoFactor, false);
+
+    await assert.rejects(
+      () =>
+        createClient(
+          context,
+          createRequest({ ...body, authenticationPolicy: "unknown" }) as IncomingMessage,
+          createMockResponse() as unknown as ServerResponse
+        ),
+      { statusCode: 400 }
+    );
   });
 
   test("rejects active dashboardIconUpload content", async () => {

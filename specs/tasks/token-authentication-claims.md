@@ -9,9 +9,8 @@ Make ID-token identity and authentication claims reflect persisted verification 
 ## Verified current behavior
 
 - `packages/api/src/controllers/user/token.ts` builds `email_verified` as `!!data.email`. Any non-empty email is therefore claimed as verified even when `users.email_verified_at` is null.
-- The same controller emits `amr = ["pwd"]` in authorization-code paths regardless of whether authentication came from federation, passkey, or an existing session.
-- Refresh issuance reconstructs `amr` as `['pwd']` or `['pwd', 'otp']` from `otpVerified` rather than propagating the original authentication methods.
-- `buildUserIdTokenClaims` emits `acr = "mfa"` whenever `amr` exists, including password-only authentication. This both mislabels the assurance level and differs from the MFA identifier documented elsewhere.
+- Authorization code, refresh and organization grants use recorded password, OTP and verified passkey evidence. A verified passkey contributes `passkey` and `mfa`. A verified passkey or password plus OTP produces `acr = "mfa"`.
+- Federated sign-in and passkeys without user verification do not yet have their own method labels.
 
 ## Required behavior
 
@@ -29,10 +28,10 @@ Make ID-token identity and authentication claims reflect persisted verification 
 - [ ] Add tests for present-but-unverified email and verified email.
 - [ ] Define normalized `amr` values for password, OTP, federation, passkey, recovery, and session reuse.
 - [ ] Persist authentication methods and evaluated assurance at login/step-up boundaries.
-- [ ] Bind the authentication context to authorization codes and refresh sessions.
-- [ ] Remove hard-coded `['pwd']` values from token grant paths.
-- [ ] Propagate accurate `amr` through authorization-code and refresh grants.
-- [ ] Emit `acr` only from evaluated assurance, using the documented MFA identifier consistently.
+- [x] Bind the authentication context to authorization codes and refresh sessions.
+- [x] Remove hard-coded `['pwd']` values from token grant paths.
+- [x] Propagate accurate `amr` through authorization-code and refresh grants.
+- [x] Emit `acr` only from evaluated assurance, using the documented MFA identifier consistently.
 - [ ] Add password-only, password-plus-OTP, federation, passkey, session-reuse, and refresh regression tests.
 - [ ] Verify OIDC discovery and userinfo documentation use the same claim semantics.
 

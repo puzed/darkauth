@@ -143,11 +143,21 @@ export interface UsersResponse {
   pagination: PaginationMeta;
 }
 
+export type AuthenticationPolicy = "default" | "otp" | "mfa" | "phishing_resistant";
+
+export function resolveAuthenticationPolicy(
+  policy: AuthenticationPolicy | undefined,
+  legacyOtp?: boolean
+): AuthenticationPolicy {
+  return legacyOtp && (!policy || policy === "default") ? "otp" : (policy ?? "default");
+}
+
 export interface Organization {
   organizationId: string;
   slug: string;
   name: string;
   forceOtp: boolean;
+  authenticationPolicy: AuthenticationPolicy;
   memberCount?: number;
   roleCount?: number;
   createdAt?: string;
@@ -232,6 +242,7 @@ export interface Client {
   requireOrganizationSelection: boolean;
   rememberConsent: boolean;
   requireTwoFactor: boolean;
+  authenticationPolicy: AuthenticationPolicy;
   allowedJweAlgs: string[];
   allowedJweEncs: string[];
   redirectUris: string[];
@@ -275,6 +286,7 @@ export interface CreateClientRequest {
   requireOrganizationSelection?: boolean;
   rememberConsent?: boolean;
   requireTwoFactor?: boolean;
+  authenticationPolicy?: AuthenticationPolicy;
   allowedJweAlgs?: string[];
   allowedJweEncs?: string[];
   redirectUris: string[];
@@ -842,6 +854,7 @@ class AdminApiService {
       ...raw,
       organizationId: raw.organizationId || raw.id || "",
       forceOtp: raw.forceOtp === true,
+      authenticationPolicy: resolveAuthenticationPolicy(raw.authenticationPolicy, raw.forceOtp),
     };
   }
 
@@ -889,6 +902,7 @@ class AdminApiService {
     name: string;
     slug?: string;
     forceOtp?: boolean;
+    authenticationPolicy?: AuthenticationPolicy;
   }): Promise<Organization> {
     const data = await this.request<Organization | { organization: Organization }>(
       "/organizations",
@@ -902,7 +916,12 @@ class AdminApiService {
 
   async updateOrganization(
     organizationId: string,
-    updates: { name?: string; slug?: string; forceOtp?: boolean }
+    updates: {
+      name?: string;
+      slug?: string;
+      forceOtp?: boolean;
+      authenticationPolicy?: AuthenticationPolicy;
+    }
   ): Promise<Organization> {
     const data = await this.request<Organization | { organization: Organization }>(
       `/organizations/${organizationId}`,

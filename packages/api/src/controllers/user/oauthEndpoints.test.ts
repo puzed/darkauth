@@ -1234,3 +1234,119 @@ test("token organization switch honours a client's two-factor requirement", asyn
     await cleanup();
   }
 });
+
+test("current client policy applies to code exchange, both refresh transports, and organization switches", async () => {
+  const { context, cleanup } = await createContext();
+  try {
+    await createUser(context);
+    const organization = await createUserOrganization(context);
+    await createPublicRefreshClient(context);
+    const clientId = "public-refresh-client";
+    const user = {
+      sub: "user-sub",
+      organizationId: organization.id,
+      clientId: "user",
+    };
+    const exchange = async (code: string, signInId: string) => {
+      const verifier = await createAuthorizationCode(context, clientId, code);
+      await context.db.update(authCodes).set({ signInId }).where(eq(authCodes.code, code));
+      const response = createResponse();
+      await postToken(
+        context,
+        createRequest({
+          method: "POST",
+          url: "/token",
+          body: new URLSearchParams({
+            grant_type: "authorization_code",
+            code,
+            client_id: clientId,
+            redirect_uri: "https://app.example.com/callback",
+            code_verifier: verifier,
+          }).toString(),
+        }),
+        response
+      );
+      return response.json as { access_token: string; id_token: string; refresh_token: string };
+    };
+    const switchOrganization = async (accessToken: string) => {
+      const response = createResponse();
+      await postTokenOrganization(
+        context,
+        createRequest({
+          method: "POST",
+          url: "/token/organization",
+          authorization: `Bearer ${accessToken}`,
+          body: JSON.stringify({ organization_id: organization.id, client_id: clientId }),
+        }),
+        response
+      );
+      return response.json as { id_token: string };
+    };
+    const otp = await createSession(context, "user", {
+      ...user,
+      signInId: "otp-sign-in",
+      otpVerified: true,
+      passwordVerified: true,
+    });
+    const legacy = await exchange("legacy-code", "otp-sign-in");
+    const legacyIdToken = await verifyJWT(context, legacy.id_token, clientId);
+    assert.deepEqual(legacyIdToken.amr, ["pwd", "otp"]);
+    assert.equal(legacyIdToken.acr, "mfa");
+
+    await context.db
+      .update(clients)
+      .set({ authenticationPolicy: "mfa" })
+      .where(eq(clients.clientId, clientId));
+    await createSession(context, "user", {
+      ...user,
+      signInId: "password-sign-in",
+      passwordVerified: true,
+    });
+    await createSession(context, "user", {
+      ...user,
+      signInId: "unknown-primary",
+      otpVerified: true,
+    });
+    await assert.rejects(exchange("password-only-code", "password-sign-in"), InvalidGrantError);
+    await assert.rejects(exchange("unknown-primary-code", "unknown-primary"), InvalidGrantError);
+    assert.equal(
+      typeof (await exchange("password-and-otp-code", "otp-sign-in")).access_token,
+      "string"
+    );
+
+    await context.db
+      .update(clients)
+      .set({ authenticationPolicy: "phishing_resistant" })
+      .where(eq(clients.clientId, clientId));
+    await assert.rejects(exchange("otp-only-code", "otp-sign-in"), InvalidGrantError);
+    await assert.rejects(refresh(context, legacy.refresh_token), InvalidGrantError);
+    await assert.rejects(refresh(context, otp.refreshToken, "cookie"), InvalidGrantError);
+    await assert.rejects(switchOrganization(legacy.access_token), InvalidGrantError);
+
+    const passkey = await createSession(context, "user", {
+      ...user,
+      signInId: "passkey-sign-in",
+      passkeyUserVerified: true,
+    });
+    const verified = await exchange("verified-code", "passkey-sign-in");
+    const switched = await switchOrganization(verified.access_token);
+    const cookieRefresh = await refresh(context, passkey.refreshToken, "cookie");
+    await deleteSession(context, passkey.sessionId);
+    const appRefresh = await refresh(context, verified.refresh_token);
+    for (const idToken of [
+      verified.id_token,
+      switched.id_token,
+      cookieRefresh.id_token,
+      appRefresh.id_token,
+    ]) {
+      assert.equal(typeof idToken, "string");
+      const claims = await verifyJWT(context, idToken as string, clientId);
+      assert.deepEqual(claims.amr, ["passkey", "mfa"]);
+      assert.equal(claims.acr, "mfa");
+    }
+    await requireTwoFactor(context);
+    await assert.rejects(refresh(context, appRefresh.refresh_token as string), InvalidGrantError);
+  } finally {
+    await cleanup();
+  }
+});

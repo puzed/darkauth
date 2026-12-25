@@ -10,6 +10,7 @@ import { z } from "zod/v4";
 import { NotFoundError, UnauthorizedError, ValidationError } from "../../errors.ts";
 import { genericErrors } from "../../http/openapi-helpers.ts";
 import { withRateLimit } from "../../middleware/rateLimit.ts";
+import { authenticationRequirements, hasActiveUserOtp } from "../../models/authenticationPolicy.ts";
 import { assertScimEnvelopePolicy } from "../../models/scimPolicy.ts";
 import { getUserBySub } from "../../models/users.ts";
 import {
@@ -66,6 +67,10 @@ const WebAuthnRegisterFinishRequest = z.object({
     Boolean(value && typeof value === "object")
   ),
   label: z.string().trim().min(1).max(128).nullable().optional(),
+});
+
+const WebAuthnLoginStartRequest = z.object({
+  require_user_verification: z.boolean().optional(),
 });
 
 const WebAuthnLoginFinishRequest = z.object({
@@ -188,10 +193,16 @@ export const postWebAuthnRegisterFinish = withRateLimit("webauthn")(
 export const postWebAuthnLoginStart = withRateLimit("webauthn")(
   async function postWebAuthnLoginStart(
     context: Context,
-    _request: IncomingMessage,
+    request: IncomingMessage,
     response: ServerResponse
   ) {
-    const challenge = await createWebAuthnChallenge(context, { type: "login" });
+    const body = await readBody(request);
+    const parsed = parseBody(WebAuthnLoginStartRequest, body || "{}");
+    const requireUserVerification = parsed.require_user_verification === true;
+    const challenge = await createWebAuthnChallenge(context, {
+      type: "login",
+      metadata: { requireUserVerification },
+    });
 
     sendJson(response, 200, {
       challenge_id: challenge.challengeId,
@@ -199,7 +210,7 @@ export const postWebAuthnLoginStart = withRateLimit("webauthn")(
         challenge: challenge.challenge,
         rpId: context.config.rpId,
         timeout: 300000,
-        userVerification: "preferred",
+        userVerification: requireUserVerification ? "required" : "preferred",
         allowCredentials: [],
       },
     });
@@ -217,16 +228,18 @@ export const postWebAuthnLoginFinish = withRateLimit("webauthn")(
     if (credential.revokedAt) throw new UnauthorizedError("Credential revoked");
     const challenge = await getWebAuthnChallenge(context, parsed.challenge_id);
     if (challenge.type !== "login") throw new ValidationError("Invalid WebAuthn challenge");
-    const signCount = await verifyAssertion(
+    const parameters = challenge.metadata as { requireUserVerification?: boolean };
+    const assertion = await verifyAssertion(
       context,
       parsed.response,
       credential,
-      challenge.challenge
+      challenge.challenge,
+      parameters.requireUserVerification === true
     );
     await consumeWebAuthnChallenge(context, { challenge: challenge.challenge, type: "login" });
     const user = await getUserBySub(context, credential.sub);
     if (!user) throw new UnauthorizedError("User not found");
-    const { getUserOrganizations, isUserOtpRequired } = await import("../../models/rbac.ts");
+    const { getUserOrganizations } = await import("../../models/rbac.ts");
     const activeMemberships = (await getUserOrganizations(context, user.sub)).filter(
       (membership) => membership.status === "active"
     );
@@ -241,16 +254,25 @@ export const postWebAuthnLoginFinish = withRateLimit("webauthn")(
     const updatedCredential = await updateWebAuthnCredentialUsage(context, {
       credentialId: credential.credentialId,
       sub: credential.sub,
-      signCount,
+      signCount: assertion.newCounter,
     });
+    const passkeyUserVerified = assertion.userVerified === true;
+    const { otpRequired } = authenticationRequirements(
+      activeMemberships,
+      await hasActiveUserOtp(context, user.sub),
+      {
+        passkeyUserVerified,
+      }
+    );
     const { sessionId, refreshToken } = await createSession(context, "user", {
       sub: user.sub,
       email: user.email || undefined,
       name: user.name || undefined,
       ...sessionOrganization,
       keyState: "locked",
-      otpRequired: await isUserOtpRequired(context, user.sub),
+      otpRequired,
       otpVerified: false,
+      passkeyUserVerified: passkeyUserVerified || undefined,
       ...newSignInData(request),
     });
     const ttlSeconds = await getSessionTtlSeconds(context, "user");
@@ -337,7 +359,7 @@ export const postWebAuthnPrfFinish = withRateLimit("webauthn")(
       throw new NotFoundError("WebAuthn credential not found");
     }
     await assertScimEnvelopePolicy(context, session.sub, "passkey_prf");
-    const signCount = await verifyAssertion(
+    const assertion = await verifyAssertion(
       context,
       parsed.response,
       credential,
@@ -356,7 +378,7 @@ export const postWebAuthnPrfFinish = withRateLimit("webauthn")(
     await updateWebAuthnCredentialUsage(context, {
       credentialId: credential.credentialId,
       sub: session.sub,
-      signCount,
+      signCount: assertion.newCounter,
       prfSupported: true,
     });
     if (parsed.unlock_confirmed) {
@@ -370,8 +392,9 @@ async function verifyAssertion(
   context: Context,
   response: AuthenticationResponseJSON,
   credential: Awaited<ReturnType<typeof getWebAuthnCredential>>,
-  challenge: string
-): Promise<number> {
+  challenge: string,
+  requireUserVerification = false
+) {
   const verifier =
     context.services.webauthn?.verifyAuthenticationResponse ?? verifyAuthenticationResponse;
   const verification = await verifier({
@@ -385,10 +408,15 @@ async function verifyAssertion(
       counter: credential.signCount,
       transports: credential.transports as AuthenticatorTransport[],
     },
-    requireUserVerification: false,
-  });
-  if (!verification.verified) throw new UnauthorizedError("WebAuthn authentication failed");
-  return verification.authenticationInfo.newCounter;
+    requireUserVerification,
+  }).catch(() => null);
+  if (
+    !verification?.verified ||
+    (requireUserVerification && verification.authenticationInfo.userVerified !== true)
+  ) {
+    throw new UnauthorizedError("WebAuthn authentication failed");
+  }
+  return verification.authenticationInfo;
 }
 
 export const postPasskeyPrfEnvelope = withAudit({
@@ -567,6 +595,12 @@ export const postWebAuthnLoginStartSchema = {
   path: "/webauthn/login/start",
   tags: ["WebAuthn"],
   summary: "startWebAuthnLogin",
+  body: {
+    contentType: "application/json",
+    required: false,
+    description: "Passkey user verification preferences",
+    schema: WebAuthnLoginStartRequest,
+  },
   responses: { 200: { description: "OK" }, ...genericErrors },
 } as const satisfies ControllerSchema;
 
