@@ -3,20 +3,17 @@ title: Branding
 description: Logos, favicons, colors, wording, fonts, and custom CSS.
 ---
 
-Branding controls how the user-facing authentication experience looks and reads. This matters because users are often redirected from an application into DarkAuth. Good branding reassures them that they are still in the right trust relationship.
+Open **System → Branding** in the admin panel to customize sign-in, approval and the user portal. Changes appear in the preview as you edit. Users see them after you select **Save changes** and they reload the page.
 
-## What can be customized
+## Start with a preset
 
-DarkAuth supports database-backed branding settings for:
+1. In **Theme**, choose a color preset. Each preset replaces the color settings for both light and dark modes. To change only one mode, clear **Apply presets to both modes** before choosing a preset.
+2. Switch between **Light** and **Dark**. Adjust individual colors with the picker or enter a hex value such as `#1559cd`. Expand the groups below the main colors for inputs, text, approval details and status messages.
+3. In **Identity**, enter your title and tagline and choose a typeface. Upload a logo and favicon for each mode or copy the images to the other mode. Each file can be a PNG, JPEG or ICO up to 2 MB.
+4. In **Wording**, choose **Sign in** or **Approval**. Use `{app}` in the approval title or description to show the requesting app’s name.
+5. Check the desktop and phone previews before saving. On smaller screens, use **Preview** and **Edit** to switch views.
 
-- Product title and tagline.
-- Logo and favicon.
-- Light and dark theme colors.
-- Button and text wording.
-- Font settings.
-- Custom CSS.
-
-The user UI receives branding through runtime configuration, so a branding change does not require rebuilding the frontend.
+**Undo** and **Redo** let you try different presets while keeping earlier edits. **Discard changes** restores the last saved settings. Save before leaving the page.
 
 ## Good branding guidance
 

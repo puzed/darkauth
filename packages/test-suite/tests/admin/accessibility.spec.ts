@@ -40,7 +40,7 @@ const adminRoutes: AuditedRoute[] = [
   { path: '/settings?section=limits', ready: 'Password checks' },
   { path: '/settings?section=scim', ready: 'Unlocking encrypted data' },
   { path: '/settings?section=server', ready: 'Addresses' },
-  { path: '/branding', ready: 'Logo and colors' },
+  { path: '/branding', ready: 'Color presets' },
   { path: '/settings/admin-users', ready: 'Add admin' },
   { path: '/settings/admin-users/new', ready: 'Read only' },
   { path: '/settings/email-templates', ready: 'Filled in for you:' },
