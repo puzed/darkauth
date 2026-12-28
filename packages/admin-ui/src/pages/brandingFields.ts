@@ -111,3 +111,12 @@ export const wordingFields = [
   { key: "noAccount", label: "No account prompt", fallback: "Don't have an account?" },
   { key: "signup", label: "Sign up link", fallback: "Sign up" },
 ] as const;
+
+export const approvalFields = [
+  { key: "authorizeTitle", label: "Approval title", fallback: "Continue to {app}" },
+  { key: "authorizeDescription", label: "Description", fallback: "{app} would like to:" },
+  { key: "signedInAs", label: "Account label", fallback: "Signed in as" },
+  { key: "authorize", label: "Approve button", fallback: "Authorize" },
+  { key: "deny", label: "Deny button", fallback: "Deny" },
+  { key: "authorizing", label: "Loading button", fallback: "Authorizing..." },
+] as const;
