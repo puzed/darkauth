@@ -7,7 +7,7 @@ Trusted devices let you move encrypted account access to a new browser or device
 
 ## Add a device
 
-On a browser you control, open **Security → Trusted browsers** and select **Trust this browser**. You need to unlock your keys first. Browser trust applies to that browser profile, even if the same passkey is available on another device.
+On a browser you control, open **Security → Trusted browsers** and select **Trust this browser**. If your keys are locked, choose an unlock method in the dialog. After you unlock, DarkAuth finishes trusting the browser. You can cancel without granting trust. Browser trust applies to that browser profile, even if the same passkey is available on another device.
 
 On the new browser, choose **Approval from another browser** and select **Request approval**. The approving browser creates an encrypted envelope for the requesting browser.
 
@@ -27,7 +27,7 @@ Trusted-device approval moves the new browser from key locked to key unlocked by
 
 If a browser was signed in with federation or an authentication-only passkey, it may still need this approval step before a zero-knowledge app can open encrypted data.
 
-You only need to do this once per sign-in. Other tabs and reloads in that browser stay unlocked until the sign-in ends.
+When your organization allows it, DarkAuth saves an encrypted copy of your keys for this sign-in. If that copy is unavailable, you may need to unlock again. **Security → Overview** shows whether this browser can open your keys.
 
 ## Manage devices
 

@@ -1,9 +1,9 @@
 import { EmptyState, LoadingState, Page, PageHeader, Toolbar } from "@DarkAuth/ui";
 import { ArrowUpRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useBrowserKeyState } from "../hooks/useBrowserKeyState";
 import apiService from "../services/api";
 import { logger } from "../services/logger";
-import { loadUnlockedArk } from "../services/unlockedArk";
 import styles from "./Dashboard.module.css";
 import KeyUnlockPanel from "./KeyUnlockPanel";
 import UserLayout from "./UserLayout";
@@ -38,12 +38,6 @@ interface DashboardProps {
   previewKeyState?: KeyState;
 }
 
-function resolveKeyState(sessionData: SessionData): KeyState {
-  return sessionData.keyState === "unlocked" || loadUnlockedArk(sessionData.sub)
-    ? "unlocked"
-    : sessionData.keyState || "locked";
-}
-
 function appInitial(app: App) {
   if (app.iconMode === "letter" && app.iconLetter) return app.iconLetter.slice(0, 1).toUpperCase();
   return app.name.slice(0, 1).toUpperCase();
@@ -71,9 +65,7 @@ export default function Dashboard({
   const [apps, setApps] = useState<App[]>(previewApps || []);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(!previewApps);
-  const [keyState, setKeyState] = useState<KeyState>(
-    previewKeyState || resolveKeyState(sessionData)
-  );
+  const [keyState, setKeyState] = useBrowserKeyState(sessionData.sub, previewKeyState);
 
   const loadUserApps = useCallback(async () => {
     try {
@@ -96,10 +88,6 @@ export default function Dashboard({
     loadUserApps();
   }, [loadUserApps, previewApps]);
 
-  useEffect(() => {
-    setKeyState(previewKeyState || resolveKeyState(sessionData));
-  }, [previewKeyState, sessionData]);
-
   const filteredApps = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return apps;
@@ -112,11 +100,11 @@ export default function Dashboard({
     <UserLayout userName={sessionData.name} userEmail={sessionData.email} onLogout={onLogout}>
       <Page>
         <PageHeader title="Your apps" />
-        {keyState !== "unlocked" ? (
+        {keyState && keyState !== "unlocked" ? (
           <KeyUnlockPanel
             sub={sessionData.sub}
             email={sessionData.signInEmail || sessionData.email}
-            onUnlocked={(session) => setKeyState(session?.keyState || "unlocked")}
+            onUnlocked={() => setKeyState("unlocked")}
           />
         ) : null}
         {apps.length >= 7 ? (

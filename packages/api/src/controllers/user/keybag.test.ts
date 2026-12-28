@@ -7,6 +7,8 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { createPglite } from "../../db/pglite.ts";
 import { sessions, users } from "../../db/schema.ts";
+import { listAccountKeys, listKeyEnvelopes } from "../../models/keybag.ts";
+import { getWrappedDrk, setWrappedDrk } from "../../models/wrappedRootKeys.ts";
 import type { Context } from "../../types.ts";
 import { toBase64Url } from "../../utils/crypto.ts";
 import {
@@ -15,6 +17,7 @@ import {
   getKeyEnvelopes,
   postAccountKey,
   postKeyEnvelope,
+  postPasswordKeySetup,
   postRotateAccountKey,
 } from "./keybag.ts";
 
@@ -302,7 +305,11 @@ test("keybag endpoints isolate users by session subject", async () => {
       createRequest({ method: "GET", url: "/crypto/keybag", sessionId: sessionB }),
       response
     );
-    assert.deepEqual(response.json, { account_keys: [], envelopes: [] });
+    assert.deepEqual(response.json, {
+      account_keys: [],
+      envelopes: [],
+      allow_legacy_password_fallback: true,
+    });
   } finally {
     await cleanup();
   }
@@ -406,6 +413,51 @@ test("keybag rotate endpoint creates a new active account key and retires old en
       (rotateResponse.json as { retired_envelope_count: number }).retired_envelope_count,
       1
     );
+  } finally {
+    await cleanup();
+  }
+});
+
+test("password key setup is atomic and cannot replace a legacy or existing key", async () => {
+  const { context, cleanup } = await createContext();
+  try {
+    const sessionA = await createUserSession(context, "a");
+    const sessionB = await createUserSession(context, "b");
+    const legacy = Buffer.alloc(60, 1);
+    const setup = (sessionId: string, sub: string, keyId: string, envelopeId: string) =>
+      postPasswordKeySetup(
+        context,
+        createRequest({
+          method: "POST",
+          url: "/crypto/keybag/setup",
+          sessionId,
+          body: {
+            sub,
+            key_id: keyId,
+            envelope_id: envelopeId,
+            wrapped_drk: toBase64Url(Buffer.alloc(60, 2)),
+            wrapped_key: toBase64Url(Buffer.alloc(60, 3)),
+          },
+        }),
+        createResponse()
+      );
+
+    await assert.rejects(setup(sessionA, "b", "wrong", "wrong"), /signed-in account changed/);
+    const results = await Promise.allSettled([
+      setup(sessionA, "a", "first", "one"),
+      setup(sessionA, "a", "second", "two"),
+    ]);
+    assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+    const [stored] = await listKeyEnvelopes(context, "a");
+    assert.equal((await listAccountKeys(context, "a")).length, 1);
+    assert.deepEqual(await getWrappedDrk(context, "a"), Buffer.alloc(60, 2));
+    await assert.rejects(setup(sessionB, "b", "another", stored.envelopeId));
+    assert.deepEqual(await listAccountKeys(context, "b"), []);
+    await assert.rejects(getWrappedDrk(context, "b"), /Not found/);
+    await setWrappedDrk(context, "b", legacy);
+    await assert.rejects(setup(sessionB, "b", "third", "three"), /already exist/);
+    assert.deepEqual(await getWrappedDrk(context, "b"), legacy);
+    assert.deepEqual(await listAccountKeys(context, "b"), []);
   } finally {
     await cleanup();
   }

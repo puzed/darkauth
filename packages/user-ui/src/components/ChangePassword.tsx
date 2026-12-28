@@ -1,9 +1,15 @@
 import { ActionBar, Alert, Button, Field, Form, PasswordInput } from "@DarkAuth/ui";
 import { useState } from "react";
+import {
+  unlockArkWithExportKey,
+  withPasswordProof,
+  wrapPasswordKeys,
+} from "../services/accountUnlock";
 import apiService from "../services/api";
-import cryptoService, { fromBase64Url, sha256Base64Url, toBase64Url } from "../services/crypto";
-import opaqueService from "../services/opaque";
-import { saveUnlockedArk } from "../services/unlockedArk";
+import cryptoService, { sha256Base64Url } from "../services/crypto";
+import opaqueService, { type OpaqueRegistrationFinishResult } from "../services/opaque";
+import { resolveAccountKeyId } from "../services/sessionUnlock";
+import { getUnlockedArk, saveUnlockedArk } from "../services/unlockedArk";
 import styles from "./ChangePassword.module.css";
 
 interface ChangePasswordProps {
@@ -11,6 +17,47 @@ interface ChangePasswordProps {
   email?: string | null;
   signInEmail?: string | null;
   onSuccess?: () => void;
+}
+
+async function changePassword(
+  sub: string,
+  email: string,
+  currentPassword: string,
+  newPassword: string
+) {
+  await withPasswordProof(email, currentPassword, async (exportKey, provePassword) => {
+    const { reauth_token } = await provePassword();
+    const policy = await apiService.getUnlockPolicy();
+    const registration = await opaqueService.startRegistration(newPassword, email);
+    let finish: OpaqueRegistrationFinishResult | undefined;
+    let ark: Uint8Array | null = null;
+    try {
+      if (policy.allowPasswordEnvelope) {
+        ark = (await getUnlockedArk(sub)) ?? (await unlockArkWithExportKey(sub, exportKey));
+      }
+      const start = await apiService.passwordChangeStart(registration.request);
+      finish = await opaqueService.finishRegistration(
+        start.message,
+        start.serverPublicKey,
+        registration.state,
+        start.identityU
+      );
+      const keys = ark
+        ? await wrapPasswordKeys(sub, await resolveAccountKeyId(sub), ark, finish.exportKey)
+        : undefined;
+      await apiService.passwordChangeFinish(
+        finish.request,
+        await sha256Base64Url(finish.exportKey),
+        reauth_token,
+        keys
+      );
+      if (ark) await saveUnlockedArk(sub, ark);
+    } finally {
+      opaqueService.clearState(registration.state);
+      if (finish) cryptoService.clearSensitiveData(finish.passwordKey, finish.exportKey);
+      ark?.fill(0);
+    }
+  });
 }
 
 export default function ChangePassword({
@@ -25,68 +72,11 @@ export default function ChangePassword({
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [needsKeyRegen, setNeedsKeyRegen] = useState(false);
-  const [pendingNewExportKey, setPendingNewExportKey] = useState<Uint8Array | null>(null);
-
-  const getOrCreateAccountKeyId = async () => {
-    try {
-      const keybag = await apiService.getKeybag();
-      const active = keybag.account_keys.find((key) => key.status === "active");
-      if (active) return active.key_id;
-    } catch {}
-    const accountKey = await apiService.createAccountKey({ version: "v2" });
-    return accountKey.key_id;
-  };
-
-  const storePasswordEnvelope = async (drk: Uint8Array, wrapKey: Uint8Array) => {
-    const keyId = await getOrCreateAccountKeyId();
-    const wrappingAlg = "OPAQUE-HKDF-SHA256+A256GCM/v2";
-    const envelopeId = `env_${crypto.randomUUID()}`;
-    const aad = cryptoService.envelopeAad({
-      sub,
-      keyId,
-      envelopeId,
-      type: "password",
-      wrappingAlg,
-    });
-    const wrappedDrk = await cryptoService.wrapKeyMaterial(drk, wrapKey, aad);
-    await apiService.createKeyEnvelope({
-      envelopeId,
-      keyId,
-      type: "password",
-      label: "Password",
-      wrappingAlg,
-      wrappedKey: toBase64Url(wrappedDrk),
-      aad: toBase64Url(aad),
-      metadata: { version: "v2" },
-    });
-  };
-
-  const tryGenerateNewKeys = async (newExportKey: Uint8Array) => {
-    const keys = await cryptoService.deriveKeysFromExportKey(newExportKey, sub);
-    const drk = await cryptoService.generateDRK();
-    const wrappedDrk = await cryptoService.wrapDRK(drk, keys.wrapKey, sub);
-    try {
-      await apiService.putWrappedDrk(toBase64Url(wrappedDrk));
-      await storePasswordEnvelope(drk, keys.wrapKey);
-      await saveUnlockedArk(sub, drk);
-    } catch {}
-    try {
-      const kp = await cryptoService.generateECDHKeyPair();
-      const pub = await cryptoService.exportPublicKeyJWK(kp.publicKey);
-      await apiService.putEncPublicJwk(pub);
-      const privJwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
-      const wrappedPriv = await cryptoService.wrapEncPrivateJwkWithDrk(privJwk, drk);
-      await apiService.putWrappedEncPrivateJwk(wrappedPriv);
-      cryptoService.clearSensitiveData(drk);
-    } catch {}
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
-    setNeedsKeyRegen(false);
 
     if (!password || password.length < 12) {
       setError("Password must be at least 12 characters");
@@ -105,108 +95,16 @@ export default function ChangePassword({
     try {
       const currentSignInEmail = signInEmail || email;
       if (!currentSignInEmail) throw new Error("Missing email for verification");
-      const loginStart = await opaqueService.startLogin(currentSignInEmail, oldPassword);
-      const verifyStart = await apiService.passwordVerifyStart(loginStart.request);
-      const verifyFinish = await opaqueService.finishLogin(verifyStart.message, loginStart.state);
-      const verifyResult = await apiService.passwordVerifyFinish(
-        verifyFinish.request,
-        verifyStart.sessionId
-      );
-      const reauthToken = verifyResult.reauth_token;
-      opaqueService.clearState(loginStart.state);
-
-      let recoveredDrk: Uint8Array | null = null;
-      try {
-        const wrappedB64 = await apiService.getWrappedDrk();
-        const wrapped = fromBase64Url(wrappedB64);
-        const keysOld = await cryptoService.deriveKeysFromExportKey(verifyFinish.exportKey, sub);
-        recoveredDrk = await cryptoService.unwrapDRK(wrapped, keysOld.wrapKey, sub);
-      } catch {
-        recoveredDrk = null;
-      }
-
-      const regStart = await opaqueService.startRegistration(password, email || "");
-      const startResp = await apiService.passwordChangeStart(regStart.request);
-      const regFinish = await opaqueService.finishRegistration(
-        startResp.message,
-        startResp.serverPublicKey,
-        regStart.state,
-        startResp.identityU
-      );
-      const exportKeyHash = await sha256Base64Url(regFinish.passwordKey);
-      await apiService.passwordChangeFinish(regFinish.request, exportKeyHash, reauthToken);
-
-      if (recoveredDrk) {
-        const keysNew = await cryptoService.deriveKeysFromExportKey(regFinish.passwordKey, sub);
-        const wrappedDrk = await cryptoService.wrapDRK(recoveredDrk, keysNew.wrapKey, sub);
-        await apiService.putWrappedDrk(toBase64Url(wrappedDrk));
-        await storePasswordEnvelope(recoveredDrk, keysNew.wrapKey);
-        await saveUnlockedArk(sub, recoveredDrk);
-
-        cryptoService.clearSensitiveData(
-          regFinish.passwordKey,
-          recoveredDrk,
-          keysNew.masterKey,
-          keysNew.wrapKey,
-          keysNew.deriveKey
-        );
-        setInfo("Password changed and keys preserved.");
-        if (onSuccess) onSuccess();
-        return;
-      }
-
-      setPendingNewExportKey(regFinish.passwordKey);
-      setNeedsKeyRegen(true);
-      setInfo(
-        "Password changed, but your encryption key could not be recovered. You can generate a new key to continue."
-      );
+      await changePassword(sub, currentSignInEmail, oldPassword, password);
+      setInfo("Password changed.");
+      onSuccess?.();
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Failed to change password";
-      if (msg.toLowerCase().includes("opaque") || msg.toLowerCase().includes("auth")) {
-        setError("Current password is incorrect");
-      } else {
-        setError(msg);
-      }
+      setError(msg === "DarkAuth password is incorrect." ? "Current password is incorrect" : msg);
     } finally {
       setLoading(false);
     }
   };
-
-  const handleGenerateNew = async () => {
-    if (!pendingNewExportKey) return;
-    setLoading(true);
-    setError(null);
-    try {
-      await tryGenerateNewKeys(pendingNewExportKey);
-      setNeedsKeyRegen(false);
-      setInfo("New encryption keys generated.");
-      if (onSuccess) onSuccess();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to generate new keys");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (needsKeyRegen) {
-    return (
-      <div className={styles.stack}>
-        {error && <Alert tone="danger">{error}</Alert>}
-        <Alert tone="warning" title="Your password changed, but your encryption key is locked">
-          The old key could not be recovered. New keys let you continue, but data encrypted with the
-          old key may no longer be readable.
-        </Alert>
-        <ActionBar>
-          <Button variant="secondary" onClick={() => setNeedsKeyRegen(false)} disabled={loading}>
-            Try again
-          </Button>
-          <Button onClick={handleGenerateNew} loading={loading}>
-            Generate new keys
-          </Button>
-        </ActionBar>
-      </div>
-    );
-  }
 
   const currentError = !!error?.includes("Current password");
   const newError = !!error?.includes("Password must");

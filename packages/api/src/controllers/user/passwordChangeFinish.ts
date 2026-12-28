@@ -9,6 +9,7 @@ import type { Context, ControllerSchema } from "../../types.ts";
 import { withAudit } from "../../utils/auditWrapper.ts";
 import { fromBase64Url } from "../../utils/crypto.ts";
 import { parseJsonSafely, sendJson } from "../../utils/http.ts";
+import { decodePasswordKeys, PasswordKeysRequest } from "./keybag.ts";
 import { requirePasswordChangeIdentity } from "./passwordAuth.ts";
 
 async function postUserPasswordChangeFinishHandler(
@@ -27,6 +28,7 @@ async function postUserPasswordChangeFinishHandler(
     record: z.string(),
     export_key_hash: z.string(),
     reauth_token: z.string(),
+    password_keys: PasswordKeysRequest.optional(),
   });
   const parsed = Req.parse(raw);
   const record = parsed.record;
@@ -46,6 +48,9 @@ async function postUserPasswordChangeFinishHandler(
     recordBuffer,
     exportKeyHash,
     reauthToken,
+    passwordKeys: parsed.password_keys
+      ? decodePasswordKeys(userSub, parsed.password_keys)
+      : undefined,
   });
   sendJson(response, 200, result);
 }
@@ -54,6 +59,7 @@ export const postUserPasswordChangeFinish = withRateLimit("opaque")(
   withAudit({
     eventType: "USER_PASSWORD_CHANGE",
     resourceType: "user",
+    skipBodyCapture: true,
   })(postUserPasswordChangeFinishHandler)
 );
 

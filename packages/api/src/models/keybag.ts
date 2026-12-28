@@ -1,8 +1,11 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { accountKeys, keyEnvelopes } from "../db/schema.ts";
-import { NotFoundError, ValidationError } from "../errors.ts";
+import { accountKeys, keyEnvelopes, users, wrappedRootKeys } from "../db/schema.ts";
+import { ConflictError, NotFoundError, ValidationError } from "../errors.ts";
 import type { Context } from "../types.ts";
 import { assertScimEnvelopePolicy } from "./scimPolicy.ts";
+import { setWrappedDrk } from "./wrappedRootKeys.ts";
+
+const accountKeyOrder = [accountKeys.createdAt, accountKeys.keyId];
 
 const ALLOWED_KEY_STATUSES = new Set(["active", "rotated", "revoked"]);
 const ALLOWED_ENVELOPE_TYPES = new Set(["password", "passkey_prf", "trusted_device", "recovery"]);
@@ -50,6 +53,7 @@ export async function getActiveAccountKey(context: Context, sub: string) {
   validateIdentifier(sub, "sub");
   const row = await context.db.query.accountKeys.findFirst({
     where: and(eq(accountKeys.sub, sub), eq(accountKeys.status, "active")),
+    orderBy: accountKeyOrder,
   });
   if (!row) throw new NotFoundError("Account key not found");
   return row;
@@ -59,7 +63,52 @@ export async function listAccountKeys(context: Context, sub: string) {
   validateIdentifier(sub, "sub");
   return await context.db.query.accountKeys.findMany({
     where: eq(accountKeys.sub, sub),
+    orderBy: accountKeyOrder,
   });
+}
+
+export interface PasswordKeys {
+  keyId: string;
+  envelopeId: string;
+  wrappedKey: Buffer;
+  wrappedDrk: Buffer;
+  aad: Buffer;
+}
+
+export async function storePasswordKeys(
+  context: Context,
+  sub: string,
+  keys: PasswordKeys,
+  mode: "setup" | "change"
+) {
+  const db = context.db;
+  await db.select({ sub: users.sub }).from(users).where(eq(users.sub, sub)).for("update");
+  const existing = await listAccountKeys(context, sub);
+  const active = existing.find((key) => key.status === "active");
+  if (mode === "setup") {
+    const legacy = await db.query.wrappedRootKeys.findFirst({
+      columns: { sub: true },
+      where: eq(wrappedRootKeys.sub, sub),
+    });
+    if (existing.length || legacy) throw new ConflictError("Encryption keys already exist");
+  } else if (
+    active ? active.keyId !== keys.keyId : existing.length || keys.keyId !== `legacy-drk:${sub}`
+  ) {
+    throw new ConflictError("The account key changed. Unlock again before changing your password.");
+  }
+  if (!active) await createAccountKey(context, { sub, keyId: keys.keyId });
+  await createKeyEnvelope(context, {
+    sub,
+    keyId: keys.keyId,
+    envelopeId: keys.envelopeId,
+    type: "password",
+    label: "Password",
+    wrappingAlg: "OPAQUE-HKDF-SHA256+A256GCM/v2",
+    wrappedKey: keys.wrappedKey,
+    aad: keys.aad,
+    metadata: { version: "v2" },
+  });
+  await setWrappedDrk(context, sub, keys.wrappedDrk);
 }
 
 export async function rotateAccountKey(

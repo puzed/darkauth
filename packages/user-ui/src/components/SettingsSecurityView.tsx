@@ -1,6 +1,5 @@
-import { Page, PageHeader } from "@DarkAuth/ui";
-import { useEffect, useState } from "react";
-import { loadUnlockedArk } from "../services/unlockedArk";
+import { LoadingState, Page, PageHeader } from "@DarkAuth/ui";
+import { useBrowserKeyState } from "../hooks/useBrowserKeyState";
 import KeyUnlockPanel from "./KeyUnlockPanel";
 import SettingsSecurity, { type SettingsSecurityPreviewData } from "./SettingsSecurity";
 import UserLayout from "./UserLayout";
@@ -16,14 +15,6 @@ type SettingsSessionData = {
   organizationSlug?: string;
 };
 
-function resolveKeyState(sessionData: SettingsSessionData): KeyState {
-  if (sessionData.keyState === "unlocked") return "unlocked";
-  const ark = loadUnlockedArk(sessionData.sub);
-  if (!ark) return sessionData.keyState || "locked";
-  ark.fill(0);
-  return "unlocked";
-}
-
 export default function SettingsSecurityView({
   sessionData,
   onLogout,
@@ -33,11 +24,11 @@ export default function SettingsSecurityView({
   onLogout: () => void;
   previewData?: SettingsSecurityPreviewData;
 }) {
-  const [keyState, setKeyState] = useState<KeyState>(() => resolveKeyState(sessionData));
-
-  useEffect(() => {
-    setKeyState(resolveKeyState(sessionData));
-  }, [sessionData]);
+  const [keyState, setKeyState] = useBrowserKeyState(
+    sessionData.sub,
+    previewData ? sessionData.keyState : undefined
+  );
+  const onUnlocked = () => setKeyState("unlocked");
 
   return (
     <UserLayout userName={sessionData.name} userEmail={sessionData.email} onLogout={onLogout}>
@@ -46,19 +37,25 @@ export default function SettingsSecurityView({
           title="Security"
           description="Manage how you sign in, unlock encrypted apps and recover this account."
         />
-        <SettingsSecurity
-          sessionData={{ ...sessionData, keyState }}
-          previewData={previewData}
-          unlockPanel={
-            keyState !== "unlocked" ? (
-              <KeyUnlockPanel
-                sub={sessionData.sub}
-                email={sessionData.signInEmail || sessionData.email}
-                onUnlocked={(session) => setKeyState(session?.keyState || "unlocked")}
-              />
-            ) : null
-          }
-        />
+        {keyState ? (
+          <SettingsSecurity
+            key={sessionData.sub}
+            onUnlocked={onUnlocked}
+            sessionData={{ ...sessionData, keyState }}
+            previewData={previewData}
+            unlockPanel={
+              keyState !== "unlocked" ? (
+                <KeyUnlockPanel
+                  sub={sessionData.sub}
+                  email={sessionData.signInEmail || sessionData.email}
+                  onUnlocked={onUnlocked}
+                />
+              ) : null
+            }
+          />
+        ) : (
+          <LoadingState label="Checking encrypted app access" />
+        )}
       </Page>
     </UserLayout>
   );

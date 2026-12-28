@@ -2,7 +2,7 @@ import { Alert, Button, cx, ItemList, LoadingState, RadioCards } from "@DarkAuth
 import { Building2, Check, KeyRound, Mail, User } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useBranding } from "../hooks/useBranding";
-import { loadArkFromAvailableLocalUnlocks, withPasswordProof } from "../services/accountUnlock";
+import { loadArkFromAvailableLocalUnlocks } from "../services/accountUnlock";
 import apiService, { type UserOrganization } from "../services/api";
 import cryptoService, { fromBase64Url, sha256Base64Url, toBase64Url } from "../services/crypto";
 import { logger } from "../services/logger";
@@ -393,31 +393,6 @@ export default function Authorize({
     window.location.href = redirectUrl.toString();
   };
 
-  const storePasswordEnvelope = async (ark: Uint8Array, wrapKey: Uint8Array) => {
-    const accountKey = await apiService.createAccountKey({ version: "v2" });
-    const wrappingAlg = "OPAQUE-HKDF-SHA256+A256GCM/v2";
-    const envelopeId = `env_${crypto.randomUUID()}`;
-    const aad = cryptoService.envelopeAad({
-      sub: sessionData.sub,
-      keyId: accountKey.key_id,
-      envelopeId,
-      type: "password",
-      wrappingAlg,
-    });
-    const wrappedArk = await cryptoService.wrapKeyMaterial(ark, wrapKey, aad);
-    await apiService.createKeyEnvelope({
-      envelopeId,
-      keyId: accountKey.key_id,
-      type: "password",
-      label: "Password",
-      wrappingAlg,
-      wrappedKey: toBase64Url(wrappedArk),
-      aad: toBase64Url(aad),
-      metadata: { version: "v2" },
-    });
-    return accountKey.key_id;
-  };
-
   const showUnlockStep = async () => {
     setKeyUnlocked(false);
     if (silentRequest && (await returnRequestToApp("interaction_required"))) return true;
@@ -531,33 +506,6 @@ export default function Authorize({
     });
   });
 
-  const generateNewKeys = (email: string, password: string) =>
-    withPasswordProof(email, password, async (exportKey, provePassword) => {
-      const keys = await cryptoService.deriveKeysFromExportKey(exportKey, sessionData.sub);
-      let drk: Uint8Array | null = null;
-      try {
-        await provePassword();
-        drk = await cryptoService.generateDRK();
-        const wrappedDrk = await cryptoService.wrapDRK(drk, keys.wrapKey, sessionData.sub);
-        await apiService.putWrappedDrk(toBase64Url(wrappedDrk));
-        await storePasswordEnvelope(drk, keys.wrapKey);
-        try {
-          const kp = await cryptoService.generateECDHKeyPair();
-          const pub = await cryptoService.exportPublicKeyJWK(kp.publicKey);
-          await apiService.putEncPublicJwk(pub);
-          const privJwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
-          const wrappedPriv = await cryptoService.wrapEncPrivateJwkWithDrk(privJwk, drk);
-          await apiService.putWrappedEncPrivateJwk(wrappedPriv);
-        } catch (error) {
-          logger.warn(error, "Failed to refresh encryption keys");
-        }
-        return drk.slice();
-      } finally {
-        cryptoService.clearSensitiveData(keys.masterKey, keys.wrapKey, keys.deriveKey);
-        if (drk) cryptoService.clearSensitiveData(drk);
-      }
-    });
-
   if (autoFinalizing) {
     return (
       <AuthFrame title={`Returning to ${appName}...`}>
@@ -669,7 +617,6 @@ export default function Authorize({
                   "",
                 state: authRequest.state || "",
               }}
-              onCreateKeys={generateNewKeys}
               onUnlocked={async (ark) => {
                 setKeyUnlocked(true);
                 await finalizeWithZk(ark);
