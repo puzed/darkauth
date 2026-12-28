@@ -8,6 +8,7 @@ import { getOrganizationForUser } from "../../models/organizations.ts";
 import { getUserBySub } from "../../models/users.ts";
 import { getClientIp, logAuditEvent } from "../../services/audit.ts";
 import {
+  getRefreshTokenFromCookie,
   getSession as getSessionData,
   getSessionId,
   updateSession,
@@ -83,22 +84,16 @@ export async function getSession(
   response: ServerResponse,
   ..._params: string[]
 ): Promise<void> {
+  response.setHeader("Cache-Control", "no-store");
   const sessionId = getSessionId(request);
-
-  if (!sessionId) {
-    throw new UnauthorizedError("No session cookie found");
-  }
-
-  const sessionData = await getSessionData(context, sessionId);
-  try {
-    context.logger.info(
-      { event: "user.session.read", sessionId, found: !!sessionData },
-      "user session read"
-    );
-  } catch {}
-
+  const sessionData = sessionId ? await getSessionData(context, sessionId) : null;
   if (!sessionData) {
-    throw new UnauthorizedError("Invalid or expired session");
+    sendJson(response, 401, {
+      error: sessionId ? "Invalid or expired session" : "No session cookie found",
+      code: "UNAUTHORIZED",
+      canRefresh: !!getRefreshTokenFromCookie(request),
+    });
+    return;
   }
 
   if (!sessionData.sub) {

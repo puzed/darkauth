@@ -18,10 +18,21 @@
   font-size: var(--da-font-sm);
 }
 
-.stack {
+.recoveryKey {
+  min-width: 0;
+  padding: var(--da-space-3);
+  border: 1px solid var(--da-color-border);
+  border-radius: var(--da-radius-md);
+  font-family: var(--font-mono);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.confirmActions {
   display: grid;
-  gap: var(--da-space-3);
-  margin-top: var(--da-space-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
+  gap: var(--da-space-2);
 }
 
 .setup {

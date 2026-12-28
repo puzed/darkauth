@@ -268,6 +268,7 @@ export interface RecoveryKeyCreateRequest {
   verifier: string;
   metadata?: Record<string, unknown>;
   revokeExisting?: boolean;
+  expectedRecoveryKeyIds?: string[];
 }
 
 export interface RecoveryKeyResponse {
@@ -563,8 +564,8 @@ class ApiService {
       let response = await fetch(url, config);
       let data = await response.json().catch(() => ({}));
       if (
-        !response.ok &&
-        (response.status === 401 || response.status === 403) &&
+        response.status === 401 &&
+        data?.canRefresh !== false &&
         endpoint !== "/token" &&
         !this.isAuthenticationStepRequired(data)
       ) {
@@ -576,10 +577,7 @@ class ApiService {
       }
 
       if (!response.ok) {
-        if (
-          (response.status === 401 || response.status === 403) &&
-          !this.isAuthenticationStepRequired(data)
-        ) {
+        if (response.status === 401 && !this.isAuthenticationStepRequired(data)) {
           this.clearLegacyTokens();
           if (this.onSessionExpired) {
             this.onSessionExpired();
@@ -1245,6 +1243,7 @@ class ApiService {
           verifier: request.verifier,
           metadata: request.metadata,
           revoke_existing: request.revokeExisting,
+          expected_recovery_key_ids: request.expectedRecoveryKeyIds,
         }),
       }
     );

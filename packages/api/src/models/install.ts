@@ -52,11 +52,14 @@ export async function writeKdfSetting(context: Context, kdfParams: unknown) {
 }
 
 export async function ensureOrganizationSchema(context: Context) {
-  try {
-    await context.db.execute(
-      `CREATE TYPE IF NOT EXISTS "organization_status" AS ENUM ('active', 'invited', 'suspended');`
-    );
-  } catch {}
+  await context.db.execute(`
+    DO $$
+    BEGIN
+      IF to_regtype('organization_status') IS NULL THEN
+        CREATE TYPE "organization_status" AS ENUM ('active', 'invited', 'suspended');
+      END IF;
+    END $$;
+  `);
   try {
     await context.db.execute(
       `CREATE TABLE IF NOT EXISTS "organizations" (

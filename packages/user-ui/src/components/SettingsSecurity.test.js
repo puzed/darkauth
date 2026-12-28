@@ -59,15 +59,13 @@ test("Settings security names and upgrades existing passkeys", () => {
 
 test("Settings security creates high entropy recovery key envelopes", () => {
   assert.notEqual(source.indexOf("Recovery Key"), -1);
-  assert.notEqual(
-    source.indexOf("crypto.getRandomValues(new Uint8Array(new ArrayBuffer(32)))"),
-    -1
-  );
+  const setup = readFileSync(resolve(here, "RecoveryKeySetup.tsx"), "utf8");
+  assert.match(setup, /crypto.getRandomValues\(new Uint8Array\(32\)\)/);
   assert.notEqual(source.indexOf("cryptoService.deriveRecoveryKeyMaterial"), -1);
   assert.notEqual(source.indexOf("cryptoService.deriveRecoveryVerifier"), -1);
-  assert.notEqual(source.indexOf("api.createRecoveryKey"), -1);
+  assert.match(source, /api\s*\.createRecoveryKey\(/);
   assert.notEqual(source.indexOf("Create recovery key"), -1);
-  assert.notEqual(source.indexOf("Rotate recovery key"), -1);
+  assert.notEqual(source.indexOf("Replace recovery key"), -1);
   assert.notEqual(apiSource.indexOf("RecoveryKeyCreateRequest"), -1);
   assert.notEqual(source.indexOf("revokeExisting: activeRecoveryKeys.length > 0"), -1);
   assert.notEqual(apiSource.indexOf("/crypto/recovery-keys"), -1);
