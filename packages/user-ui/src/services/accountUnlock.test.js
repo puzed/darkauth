@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import cryptoImplementation, { fromBase64Url, toBase64Url } from "./crypto.ts";
 import { defaultUnlockPolicy, isUnlockMethodAllowed } from "./unlockPolicy.ts";
 
 const source = readFileSync(new URL("./accountUnlock.ts", import.meta.url), "utf8");
@@ -12,7 +13,7 @@ const compiled = ts.transpileModule(source, {
 
 function loadService({
   api = {},
-  cryptoService = {},
+  cryptoService = cryptoImplementation,
   getKey = async () => null,
   existing = null,
 } = {}) {
@@ -20,7 +21,7 @@ function loadService({
   const saved = [];
   const imports = {
     "./api": { __esModule: true, default: api },
-    "./crypto": { __esModule: true, default: cryptoService, fromBase64Url: () => new Uint8Array() },
+    "./crypto": { __esModule: true, default: cryptoService, fromBase64Url, toBase64Url },
     "./deviceKeyStore": { __esModule: true, default: { getKey } },
     "./opaque": {},
     "./unlockedArk": {
@@ -34,6 +35,8 @@ function loadService({
     module,
     exports: module.exports,
     TextEncoder,
+    TextDecoder,
+    crypto,
     Uint8Array,
     require: (name) => imports[name],
   });
@@ -42,13 +45,12 @@ function loadService({
 
 test("available unlock choices prefer usable passkey, then approval and manual recovery", () => {
   const { availableUnlockMethods } = loadService();
-  const available = { passkey: true, approval: true, recovery: true, password: true, newKey: true };
+  const available = { passkey: true, approval: true, recovery: true, password: true };
   assert.deepEqual(Array.from(availableUnlockMethods(defaultUnlockPolicy, available)), [
     "passkey",
     "approval",
     "password",
     "recovery",
-    "new_key",
   ]);
   assert.deepEqual(
     Array.from(
@@ -99,7 +101,6 @@ test("failed availability requests leave manual options usable", async () => {
         approval: available.approval,
         recovery: available.recovery,
         password: true,
-        newKey: false,
       })
     ),
     ["password", "recovery"]
@@ -177,6 +178,8 @@ test("local unlock checks every usable envelope after a stale browser key", asyn
         sub: "user",
         type: "trusted_device",
         envelope_id: id,
+        wrapped_key: "AA",
+        aad: "AA",
         metadata: { key_handle: id },
       })),
     }),
@@ -201,4 +204,107 @@ test("local unlock checks every usable envelope after a stale browser key", asyn
   assert.equal(result[0], 12);
   assert.deepEqual(saved, [{ sub: "user", ark: result }]);
   assert.equal(plaintext[0], 0);
+});
+
+test("password unlock skips stale records, supports old v2 writers and keeps the latest usable key", async () => {
+  const sub = "user";
+  const exportKey = crypto.getRandomValues(new Uint8Array(32));
+  const legacy = await cryptoImplementation.deriveKeysFromExportKey(exportKey, sub);
+  const current = await cryptoImplementation.generateDRK();
+  const older = await cryptoImplementation.generateDRK();
+  const keybag = {
+    account_keys: [
+      { sub, key_id: "legacy", status: "active" },
+      { sub, key_id: "current", status: "active" },
+      { sub, key_id: "rotated", status: "rotated" },
+    ],
+    envelopes: [],
+  };
+  const { unlockArkWithExportKey, wrapPasswordKeys } = loadService({
+    api: { getKeybag: async () => keybag },
+  });
+  const envelope = async (keyId, ark, date) => {
+    const keys = await wrapPasswordKeys(sub, keyId, ark, exportKey);
+    const aad = cryptoImplementation.envelopeAad({
+      sub,
+      keyId,
+      envelopeId: keys.envelope_id,
+      type: "password",
+      wrappingAlg: "OPAQUE-HKDF-SHA256+A256GCM/v2",
+    });
+    return { ...keys, sub, type: "password", aad: toBase64Url(aad), created_at: date };
+  };
+  const valid = await envelope("current", current, "2026-09-01");
+  valid.wrapped_key = toBase64Url(
+    await cryptoImplementation.wrapKeyMaterial(current, legacy.wrapKey, fromBase64Url(valid.aad))
+  );
+  const stale = await envelope("current", older, "2026-12-01");
+  stale.wrapped_key = toBase64Url(crypto.getRandomValues(new Uint8Array(60)));
+  const revoked = await envelope("current", older, "2026-12-02");
+  keybag.envelopes = [
+    stale,
+    await envelope("legacy", older, "2026-01-01"),
+    { ...revoked, revoked_at: "2026-12-03" },
+    { ...revoked, sub: "other" },
+    await envelope("rotated", older, "2026-12-04"),
+    valid,
+  ];
+  assert.deepEqual(await unlockArkWithExportKey(sub, exportKey), current);
+  keybag.envelopes.reverse();
+  assert.deepEqual(await unlockArkWithExportKey(sub, exportKey), current);
+});
+
+test("only an empty keybag and missing legacy record permit initial key setup", async () => {
+  const sub = "user";
+  const exportKey = crypto.getRandomValues(new Uint8Array(32));
+  const creations = [];
+  const api = {
+    getUnlockPolicy: async () => defaultUnlockPolicy,
+    getKeybag: async () => {
+      throw new Error("offline");
+    },
+    setupPasswordKeys: async (keys) => creations.push(keys),
+  };
+  const { unlockOrCreatePasswordArk } = loadService({ api });
+  const unlock = () => unlockOrCreatePasswordArk(sub, exportKey);
+  await assert.rejects(unlock, /Couldn’t load/);
+  api.getKeybag = async () => ({
+    account_keys: [{ sub, key_id: "key", status: "active" }],
+    envelopes: [],
+  });
+  await assert.rejects(unlock, /existing keys/);
+  api.getKeybag = async () => ({ account_keys: [], envelopes: [] });
+  api.getWrappedDrk = async () => {
+    throw Object.assign(new Error(), { status: 503 });
+  };
+  await assert.rejects(unlock, /Couldn’t load/);
+  api.getWrappedDrk = async () => {
+    throw Object.assign(new Error(), { status: 404 });
+  };
+  api.getUnlockPolicy = async () => ({ ...defaultUnlockPolicy, allowNewKeySetup: false });
+  await assert.rejects(unlock, /setup is disabled/);
+  api.getUnlockPolicy = async () => defaultUnlockPolicy;
+  await assert.rejects(
+    () =>
+      unlockOrCreatePasswordArk(sub, exportKey, async () => {
+        throw new Error("verification failed");
+      }),
+    /verification failed/
+  );
+  assert.equal(creations.length, 0);
+  const ark = await unlock();
+  assert.equal(creations.length, 1);
+  api.getWrappedDrk = async () => creations[0].wrapped_drk;
+  assert.deepEqual(await unlock(), ark);
+  api.getKeybag = async () => ({
+    account_keys: [{ sub, key_id: "key", status: "active" }],
+    envelopes: [],
+    allow_legacy_password_fallback: true,
+  });
+  assert.deepEqual(await unlock(), ark);
+  api.getWrappedDrk = async () => {
+    throw Object.assign(new Error(), { status: 404 });
+  };
+  await assert.rejects(unlock, /existing keys/);
+  assert.equal(creations.length, 1);
 });

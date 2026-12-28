@@ -17,12 +17,12 @@ import {
   type BrowserUnlockMethod,
   consumeBrowserApproval,
   getInteractiveUnlockAvailability,
-  loadArkFromAvailableLocalUnlocks,
+  PasswordUnlockError,
   requestBrowserApproval,
   unlockWithPassword,
   unlockWithRecoveryKey,
 } from "../services/accountUnlock";
-import api, { type SessionResponse } from "../services/api";
+import api from "../services/api";
 import cryptoService from "../services/crypto";
 import { trustBrowser } from "../services/trustedBrowser";
 import { getUnlockedArk, saveUnlockedArk } from "../services/unlockedArk";
@@ -30,15 +30,10 @@ import type { UnlockPolicy } from "../services/unlockPolicy";
 import { unlockPasskeyArk } from "../services/webauthn";
 import styles from "./KeyUnlockPanel.module.css";
 
-export {
-  loadArkFromAvailableLocalUnlocks,
-  unlockArkWithExportKey,
-} from "../services/accountUnlock";
-
 interface KeyUnlockPanelProps {
   sub: string;
   email?: string | null;
-  onUnlocked?: (session: SessionResponse | null) => void;
+  onUnlocked: () => void;
 }
 
 interface UnlockFlowProps {
@@ -46,10 +41,10 @@ interface UnlockFlowProps {
   email?: string | null;
   policy: UnlockPolicy;
   approvalContext?: ApprovalContext;
-  restoreLocal?: boolean;
+  deviceAction?: "trust" | "approve";
+  onCancel?: () => void;
   previewApproval?: boolean;
   onUnlocked: (ark: Uint8Array) => void | Promise<void>;
-  onCreateKeys?: (email: string, password: string) => Promise<Uint8Array>;
 }
 
 type Approval = Awaited<ReturnType<typeof requestBrowserApproval>>;
@@ -60,7 +55,6 @@ const methodLabels: Record<BrowserUnlockMethod, string> = {
   approval: "Approval from another browser",
   password: "Password",
   recovery: "Recovery key",
-  new_key: "Create new keys",
 };
 
 const actionLabels: Record<BrowserUnlockMethod, string> = {
@@ -68,7 +62,6 @@ const actionLabels: Record<BrowserUnlockMethod, string> = {
   approval: "Request approval",
   password: "Unlock with Password",
   recovery: "Unlock with recovery key",
-  new_key: "Create new keys",
 };
 
 export function KeyUnlockFlow({
@@ -76,10 +69,10 @@ export function KeyUnlockFlow({
   email,
   policy,
   approvalContext,
-  restoreLocal = false,
+  deviceAction,
+  onCancel,
   previewApproval,
   onUnlocked,
-  onCreateKeys,
 }: UnlockFlowProps) {
   const methodId = useId();
   const onUnlockedRef = useRef(onUnlocked);
@@ -103,17 +96,6 @@ export function KeyUnlockFlow({
         setAvailability({ passkeys: [], recovery: true, approval: previewApproval });
         return;
       }
-      if (restoreLocal) {
-        const ark = await loadArkFromAvailableLocalUnlocks(sub, policy);
-        if (ark) {
-          try {
-            if (!lifetime.signal.aborted) await onUnlockedRef.current(ark);
-          } finally {
-            cryptoService.clearSensitiveData(ark);
-          }
-          return;
-        }
-      }
       const available = await getInteractiveUnlockAvailability(sub, policy);
       if (!lifetime.signal.aborted) setAvailability(available);
     };
@@ -128,7 +110,7 @@ export function KeyUnlockFlow({
     return () => {
       lifetime.abort();
     };
-  }, [policy, previewApproval, restoreLocal, sub]);
+  }, [policy, previewApproval, sub]);
 
   useEffect(() => {
     if (!approval || !policy.allowTrustedDeviceApproval) return;
@@ -176,12 +158,17 @@ export function KeyUnlockFlow({
     approval: availability.approval,
     recovery: availability.recovery,
     password: !!email,
-    newKey: !!email && !!onCreateKeys,
   });
-  const method = choice && methods.includes(choice) ? choice : methods[0];
+  const preferred =
+    deviceAction && methods[0] === "approval" && methods.includes("password")
+      ? "password"
+      : methods[0];
+  const method = choice && methods.includes(choice) ? choice : preferred;
   const passkey =
     availability.passkeys.find((entry) => entry.credential_id === credentialId) ??
     availability.passkeys[0];
+
+  const offerTrust = policy.allowTrustedDeviceApproval && !browserTrusted && !deviceAction;
 
   const runUnlock = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -212,10 +199,6 @@ export function KeyUnlockFlow({
           if (!secret.trim()) throw new Error("Enter your recovery key.");
           ark = await unlockWithRecoveryKey(sub, secret);
           break;
-        case "new_key":
-          if (!email || !secret || !onCreateKeys) throw new Error("Enter your DarkAuth password.");
-          ark = await onCreateKeys(email, secret);
-          break;
       }
       if (signal.aborted) return;
       await saveUnlockedArk(sub, ark);
@@ -223,8 +206,12 @@ export function KeyUnlockFlow({
       setSecret("");
       await onUnlockedRef.current(ark);
     } catch (failure) {
-      if (!signal.aborted)
-        setError(failure instanceof Error ? failure.message : "Encryption unlock failed.");
+      if (signal.aborted) return;
+      if (failure instanceof PasswordUnlockError) {
+        setSecret("");
+        setChoice(methods.find((option) => option !== "password"));
+      }
+      setError(failure instanceof Error ? failure.message : "Encryption unlock failed.");
     } finally {
       if (ark) cryptoService.clearSensitiveData(ark);
       if (!signal.aborted) setLoading(false);
@@ -270,15 +257,13 @@ export function KeyUnlockFlow({
           <Alert tone="success">Approved. Encryption keys unlocked for this sign-in.</Alert>
           <ActionBar>
             <Button
-              variant={
-                policy.allowTrustedDeviceApproval && !browserTrusted ? "secondary" : "primary"
-              }
+              variant={offerTrust ? "secondary" : "primary"}
               onClick={() => completeApproval(false)}
               disabled={loading}
             >
-              Continue
+              {deviceAction === "trust" ? "Trust this browser" : "Continue"}
             </Button>
-            {policy.allowTrustedDeviceApproval && !browserTrusted && (
+            {offerTrust && (
               <Button onClick={() => completeApproval(true)} loading={loading}>
                 Trust this browser and continue
               </Button>
@@ -321,12 +306,6 @@ export function KeyUnlockFlow({
               options={methods.map((value) => ({ value, label: methodLabels[value] }))}
             />
           )}
-          {method === "new_key" && (
-            <Alert tone="warning">
-              This creates a new account root key. Existing encrypted app data that depends on the
-              old key may no longer be readable.
-            </Alert>
-          )}
           {method === "passkey" && availability.passkeys.length > 1 && (
             <Field label="Passkey">
               <Select
@@ -340,7 +319,7 @@ export function KeyUnlockFlow({
               />
             </Field>
           )}
-          {(method === "password" || method === "new_key" || method === "recovery") && (
+          {(method === "password" || method === "recovery") && (
             <Field label={method === "recovery" ? "Recovery key" : "DarkAuth password"} required>
               <PasswordInput
                 value={secret}
@@ -352,6 +331,11 @@ export function KeyUnlockFlow({
             </Field>
           )}
           <ActionBar>
+            {onCancel && (
+              <Button variant="secondary" type="button" onClick={onCancel}>
+                Cancel
+              </Button>
+            )}
             <Button type="submit" loading={loading}>
               {actionLabels[method]}
             </Button>
@@ -389,17 +373,7 @@ export default function KeyUnlockPanel({ sub, email, onUnlocked }: KeyUnlockPane
       description="Unlock your encryption keys to access encrypted apps and manage your keys."
     >
       {policy ? (
-        <KeyUnlockFlow
-          key={sub}
-          sub={sub}
-          email={email}
-          policy={policy}
-          restoreLocal
-          onUnlocked={async () => {
-            const session = await api.getSession().catch(() => null);
-            onUnlocked?.({ ...(session ?? { authenticated: true, sub }), keyState: "unlocked" });
-          }}
-        />
+        <KeyUnlockFlow key={sub} sub={sub} email={email} policy={policy} onUnlocked={onUnlocked} />
       ) : policyError ? (
         <Alert tone="danger">
           Could not load your encryption unlock policy. Reload to try again.

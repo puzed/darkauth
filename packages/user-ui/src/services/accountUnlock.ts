@@ -1,4 +1,4 @@
-import api, { type KeyEnvelopeResponse } from "./api";
+import api, { type KeyEnvelopeResponse, type PasswordKeysRequest } from "./api";
 import cryptoService, { fromBase64Url, sha256Base64Url, toBase64Url } from "./crypto";
 import deviceKeyStore from "./deviceKeyStore";
 import opaqueService from "./opaque";
@@ -51,75 +51,147 @@ function normalizeArk(
   return ark;
 }
 
-async function unwrapPasswordEnvelopeWithKey(
-  envelope: KeyEnvelopeResponse,
+export async function wrapPasswordKeys(
+  sub: string,
+  keyId: string,
+  ark: Uint8Array,
   exportKey: Uint8Array
-): Promise<Uint8Array> {
-  let v2WrapKey: Uint8Array | null = null;
-  let legacyKeys: Awaited<ReturnType<typeof cryptoService.deriveKeysFromExportKey>> | null = null;
+): Promise<PasswordKeysRequest> {
+  const envelopeId = `env_${crypto.randomUUID()}`;
+  const aad = cryptoService.envelopeAad({
+    sub,
+    keyId,
+    envelopeId,
+    type: "password",
+    wrappingAlg: "OPAQUE-HKDF-SHA256+A256GCM/v2",
+  });
+  const legacy = await cryptoService.deriveKeysFromExportKey(exportKey, sub);
+  let wrapKey: Uint8Array | undefined;
   try {
-    v2WrapKey = await deriveV2PasswordWrapKey(exportKey, envelope.sub);
-    const unwrapped = await cryptoService.unwrapKeyMaterial(
-      fromBase64Url(envelope.wrapped_key),
-      v2WrapKey,
-      fromBase64Url(envelope.aad)
-    );
-    try {
-      return normalizeArk(unwrapped, envelope);
-    } finally {
-      cryptoService.clearSensitiveData(unwrapped);
-    }
-  } catch (firstError) {
-    try {
-      legacyKeys = await cryptoService.deriveKeysFromExportKey(exportKey, envelope.sub);
-      const unwrapped = await cryptoService.unwrapKeyMaterial(
-        fromBase64Url(envelope.wrapped_key),
-        legacyKeys.wrapKey,
-        fromBase64Url(envelope.aad)
-      );
-      try {
-        return normalizeArk(unwrapped, envelope);
-      } finally {
-        cryptoService.clearSensitiveData(unwrapped);
-      }
-    } catch {
-      throw firstError;
-    }
+    wrapKey = await deriveV2PasswordWrapKey(exportKey, sub);
+    return {
+      sub,
+      key_id: keyId,
+      envelope_id: envelopeId,
+      wrapped_key: toBase64Url(await cryptoService.wrapKeyMaterial(ark, wrapKey, aad)),
+      wrapped_drk: toBase64Url(await cryptoService.wrapDRK(ark, legacy.wrapKey, sub)),
+    };
   } finally {
-    const arraysToClear = [
-      v2WrapKey,
-      legacyKeys?.masterKey,
-      legacyKeys?.wrapKey,
-      legacyKeys?.deriveKey,
-    ].filter((value): value is Uint8Array => value instanceof Uint8Array);
-    if (arraysToClear.length > 0) cryptoService.clearSensitiveData(...arraysToClear);
+    cryptoService.clearSensitiveData(legacy.masterKey, legacy.wrapKey, legacy.deriveKey);
+    wrapKey?.fill(0);
+  }
+}
+
+export async function setupPasswordKeys(sub: string, exportKey: Uint8Array) {
+  const ark = await cryptoService.generateDRK();
+  try {
+    const keys = await wrapPasswordKeys(sub, `ark_${crypto.randomUUID()}`, ark, exportKey);
+    await api.setupPasswordKeys(keys);
+    return ark;
+  } catch (error) {
+    cryptoService.clearSensitiveData(ark);
+    throw error;
+  }
+}
+
+export class PasswordUnlockError extends Error {
+  constructor() {
+    super(
+      "Your password works for sign-in, but it couldn’t open your existing keys. Your keys haven’t changed. Keep any browser that can still read your data signed in."
+    );
   }
 }
 
 export async function unlockArkWithExportKey(
   sub: string,
   exportKey: Uint8Array
-): Promise<Uint8Array> {
-  const keybag = await api.getKeybag().catch(() => null);
-  const passwordEnvelope = keybag?.envelopes.find(
-    (envelope) => envelope.sub === sub && !envelope.revoked_at && envelope.type === "password"
+): Promise<Uint8Array | null> {
+  const { account_keys, envelopes, allow_legacy_password_fallback } = await api
+    .getKeybag()
+    .catch(() => {
+      throw new Error("Couldn’t load your encryption keys. Please try again.");
+    });
+  const active = new Set(
+    account_keys
+      .filter((key) => key.sub === sub && key.status === "active")
+      .map((key) => key.key_id)
   );
-  if (passwordEnvelope) {
-    return unwrapPasswordEnvelopeWithKey(passwordEnvelope, exportKey);
-  }
-  const legacyKeys = await cryptoService.deriveKeysFromExportKey(exportKey, sub);
+  const passwords = envelopes
+    .filter(
+      (envelope) =>
+        envelope.sub === sub &&
+        active.has(envelope.key_id) &&
+        !envelope.revoked_at &&
+        envelope.type === "password"
+    )
+    .sort(
+      (a, b) =>
+        (b.created_at ?? "").localeCompare(a.created_at ?? "") ||
+        b.envelope_id.localeCompare(a.envelope_id)
+    );
+
+  const legacy = await cryptoService.deriveKeysFromExportKey(exportKey, sub);
+  let wrapKey: Uint8Array | undefined;
   try {
-    return await cryptoService.unwrapDRK(
-      fromBase64Url(await api.getWrappedDrk()),
-      legacyKeys.wrapKey,
-      sub
-    );
+    wrapKey = await deriveV2PasswordWrapKey(exportKey, sub);
+    for (const envelope of passwords) {
+      for (const key of [wrapKey, legacy.wrapKey]) {
+        let plaintext: Uint8Array | undefined;
+        try {
+          plaintext = await cryptoService.unwrapKeyMaterial(
+            fromBase64Url(envelope.wrapped_key),
+            key,
+            fromBase64Url(envelope.aad)
+          );
+          return normalizeArk(plaintext, envelope);
+        } catch {
+        } finally {
+          plaintext?.fill(0);
+        }
+      }
+    }
+    const empty = !account_keys.length && !envelopes.length;
+    if (empty || allow_legacy_password_fallback) {
+      let wrappedDrk: string;
+      try {
+        wrappedDrk = await api.getWrappedDrk();
+      } catch (error) {
+        if ((error as { status?: number }).status !== 404) {
+          throw new Error("Couldn’t load your encryption keys. Please try again.");
+        }
+        if (empty) return null;
+        throw new PasswordUnlockError();
+      }
+      const ark = await cryptoService
+        .unwrapDRK(fromBase64Url(wrappedDrk), legacy.wrapKey, sub)
+        .catch(() => null);
+      if (ark?.length === 32) return ark;
+      ark?.fill(0);
+    }
+    throw new PasswordUnlockError();
   } finally {
-    cryptoService.clearSensitiveData(
-      legacyKeys.masterKey,
-      legacyKeys.wrapKey,
-      legacyKeys.deriveKey
-    );
+    cryptoService.clearSensitiveData(legacy.masterKey, legacy.wrapKey, legacy.deriveKey);
+    wrapKey?.fill(0);
+  }
+}
+
+export async function unlockOrCreatePasswordArk(
+  sub: string,
+  exportKey: Uint8Array,
+  provePassword?: () => Promise<unknown>
+) {
+  const policy = await api.getUnlockPolicy();
+  if (!policy.allowPasswordEnvelope)
+    throw new Error("Password unlock is disabled by your organization.");
+  const ark = await unlockArkWithExportKey(sub, exportKey);
+  try {
+    if (!ark && !isUnlockMethodAllowed(policy, "new_key"))
+      throw new Error("Encryption key setup is disabled by your organization.");
+    await provePassword?.();
+    return ark ?? (await setupPasswordKeys(sub, exportKey));
+  } catch (error) {
+    ark?.fill(0);
+    throw error;
   }
 }
 
@@ -188,7 +260,10 @@ export async function loadArkFromAvailableLocalUnlocks(
 export async function withPasswordProof<T>(
   email: string,
   password: string,
-  unlock: (exportKey: Uint8Array, provePassword: () => Promise<unknown>) => Promise<T>
+  unlock: (
+    exportKey: Uint8Array,
+    provePassword: () => ReturnType<typeof api.passwordVerifyFinish>
+  ) => Promise<T>
 ): Promise<T> {
   const started = await opaqueService.startLogin(email, password);
   try {
@@ -210,20 +285,9 @@ export async function withPasswordProof<T>(
 }
 
 export async function unlockWithPassword(sub: string, email: string, password: string) {
-  return withPasswordProof(email, password, async (exportKey, provePassword) => {
-    const ark = await unlockArkWithExportKey(sub, exportKey).catch(() => {
-      throw new Error(
-        "Your password is correct, but it did not unlock your encryption keys. Choose another unlock method."
-      );
-    });
-    try {
-      await provePassword();
-      return ark;
-    } catch (error) {
-      cryptoService.clearSensitiveData(ark);
-      throw error;
-    }
-  });
+  return withPasswordProof(email, password, (exportKey, provePassword) =>
+    unlockOrCreatePasswordArk(sub, exportKey, provePassword)
+  );
 }
 
 export async function unlockWithRecoveryKey(sub: string, secret: string): Promise<Uint8Array> {
@@ -256,7 +320,7 @@ export async function unlockWithRecoveryKey(sub: string, secret: string): Promis
   }
 }
 
-export type BrowserUnlockMethod = "passkey" | "approval" | "password" | "recovery" | "new_key";
+export type BrowserUnlockMethod = "passkey" | "approval" | "password" | "recovery";
 
 export function availableUnlockMethods(
   policy: UnlockPolicy,
@@ -265,7 +329,6 @@ export function availableUnlockMethods(
     passkey: boolean;
     approval: boolean;
     recovery: boolean;
-    newKey: boolean;
   }
 ): BrowserUnlockMethod[] {
   const methods: BrowserUnlockMethod[] = [];
@@ -274,7 +337,6 @@ export function availableUnlockMethods(
     methods.push("approval");
   if (availability.password && isUnlockMethodAllowed(policy, "password")) methods.push("password");
   if (availability.recovery && isUnlockMethodAllowed(policy, "recovery")) methods.push("recovery");
-  if (availability.newKey && isUnlockMethodAllowed(policy, "new_key")) methods.push("new_key");
   return methods;
 }
 

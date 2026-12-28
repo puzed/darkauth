@@ -1,11 +1,10 @@
 import api from "./api";
 import cryptoService, { toBase64Url } from "./crypto";
 import deviceKeyStore from "./deviceKeyStore";
+import { resolveAccountKeyId } from "./sessionUnlock";
 
 export async function trustBrowser(sub: string, ark: Uint8Array): Promise<void> {
-  const { account_keys } = await api.getKeybag();
-  const accountKey = account_keys.find((key) => key.sub === sub && key.status === "active");
-  const keyId = accountKey?.key_id ?? (await api.createAccountKey({ version: "v2" })).key_id;
+  const keyId = await resolveAccountKeyId(sub, true);
   const { handle, key, approvalPublicJwk } = await deviceKeyStore.createKeyHandle(sub);
   let wrappedKey: Uint8Array | null = null;
   try {

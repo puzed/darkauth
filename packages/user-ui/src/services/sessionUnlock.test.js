@@ -27,6 +27,7 @@ function createStorage() {
 
 function createServer() {
   return {
+    sub,
     allowSessionUnlock: true,
     keyId: "ark_1",
     key: toBase64Url(crypto.getRandomValues(new Uint8Array(32))),
@@ -48,7 +49,7 @@ function loadModule({ server, storage = createStorage(), breakKeybag = false }) 
     },
     getKeybag: async () => {
       if (breakKeybag) throw new Error("Keybag unavailable");
-      return { account_keys: [{ key_id: server.keyId, status: "active" }] };
+      return { account_keys: [{ sub: server.sub, key_id: server.keyId, status: "active" }] };
     },
   };
   const sandbox = {
@@ -162,7 +163,9 @@ test("storing for one account clears other accounts and clearAll respects the ke
   const server = createServer();
   const { storeSessionArk, clearAllSessionArks, storage } = loadModule({ server });
 
+  server.sub = "first";
   await storeSessionArk("first", ark());
+  server.sub = "second";
   await storeSessionArk("second", ark());
   assert.deepEqual([...storage.values.keys()], ["DarkAuth_session_ark:second"]);
 

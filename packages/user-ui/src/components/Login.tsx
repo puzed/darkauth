@@ -12,6 +12,7 @@ import { KeyRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useBranding } from "../hooks/useBranding";
+import { unlockOrCreatePasswordArk } from "../services/accountUnlock";
 import apiService, { type SessionResponse } from "../services/api";
 import {
   authenticationStep,
@@ -24,7 +25,6 @@ import {
   clearPendingUnlock,
   holdPendingPasskeyUnlock,
   holdPendingUnlock,
-  unlockOrCreatePasswordArk,
 } from "../services/pendingUnlock";
 import { saveUnlockedArk } from "../services/unlockedArk";
 import {
@@ -339,12 +339,7 @@ export default function Login({
         sub: loginFinishResponse.sub,
         name: session?.name || loginFinishResponse.user?.name || undefined,
         email: session?.email || loginFinishResponse.user?.email || formData.email,
-        keyState:
-          sessionStep !== "complete"
-            ? "locked"
-            : ark
-              ? "unlocked"
-              : (session?.keyState ?? "locked"),
+        keyState: ark ? "unlocked" : "locked",
       });
     } catch (error) {
       logger.error(error, "Login failed");

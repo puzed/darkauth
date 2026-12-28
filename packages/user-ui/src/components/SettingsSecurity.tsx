@@ -51,6 +51,7 @@ import api, {
 } from "../services/api";
 import cryptoService, { fromBase64Url, toBase64Url } from "../services/crypto";
 import deviceKeyStore from "../services/deviceKeyStore";
+import { resolveAccountKeyId } from "../services/sessionUnlock";
 import { trustBrowser } from "../services/trustedBrowser";
 import { defaultUnlockPolicy, type UnlockPolicy } from "../services/unlockPolicy";
 import {
@@ -60,6 +61,7 @@ import {
   getPasskeyPrfResult,
   serializeRegistrationResponse,
 } from "../services/webauthn";
+import { KeyUnlockFlow } from "./KeyUnlockPanel";
 import styles from "./SettingsSecurity.module.css";
 import { useUserPortal } from "./UserPortalContext";
 
@@ -129,6 +131,7 @@ export default function SettingsSecurity({
   sessionData,
   previewData,
   unlockPanel,
+  onUnlocked,
 }: {
   sessionData: {
     sub: string;
@@ -138,6 +141,7 @@ export default function SettingsSecurity({
   };
   previewData?: SettingsSecurityPreviewData;
   unlockPanel?: ReactNode;
+  onUnlocked: () => void;
 }) {
   const [loading, setLoading] = useState(!previewData);
   const [error, setError] = useState<string | null>(null);
@@ -162,6 +166,7 @@ export default function SettingsSecurity({
     previewData?.deviceApprovals || []
   );
   const [deviceActionLoading, setDeviceActionLoading] = useState<string | null>(null);
+  const [deviceUnlock, setDeviceUnlock] = useState<"trust" | "approve" | null>(null);
   const [trustDeviceLoading, setTrustDeviceLoading] = useState(false);
   const [currentDevice, setCurrentDevice] = useState<TrustedDeviceResponse | null>(null);
   const [trustedDeviceMessage, setTrustedDeviceMessage] = useState<string | null>(null);
@@ -408,15 +413,8 @@ export default function SettingsSecurity({
     }
   };
 
-  const getOrCreateAccountKeyId = async () => {
-    const keys = keybag ?? (await api.getKeybag());
-    const active = keys.account_keys.find((key) => key.status === "active");
-    if (active) return active.key_id;
-    const accountKey = await api.createAccountKey({ version: "v2" });
-    return accountKey.key_id;
-  };
-
-  const getUnlockedArk = async () => loadArkFromAvailableLocalUnlocks(sessionData.sub);
+  const getUnlockedArk = async () =>
+    loadArkFromAvailableLocalUnlocks(sessionData.sub, unlockPolicy);
 
   const openPasskeyEditor = (editor: "create" | WebAuthnCredentialResponse) => {
     setPasskeyEditor(editor);
@@ -431,7 +429,7 @@ export default function SettingsSecurity({
     prfResult: Uint8Array,
     prfSalt: string
   ) => {
-    const keyId = await getOrCreateAccountKeyId();
+    const keyId = await resolveAccountKeyId(sessionData.sub, true);
     const envelopeId = `env_${crypto.randomUUID()}`;
     const wrappingAlg = "WebAuthn-PRF-HKDF-SHA256+A256GCM/v2";
     const credentialId = passkey.credential_id;
@@ -611,7 +609,7 @@ export default function SettingsSecurity({
       if (!ark) {
         throw new Error("Unlock this browser before creating a recovery key.");
       }
-      const keyId = await getOrCreateAccountKeyId();
+      const keyId = await resolveAccountKeyId(sessionData.sub, true);
       secretBytes = crypto.getRandomValues(new Uint8Array(new ArrayBuffer(32)));
       const secret = toBase64Url(secretBytes);
       recoveryWrapKey = await cryptoService.deriveRecoveryKeyMaterial(secretBytes, sessionData.sub);
@@ -690,7 +688,7 @@ export default function SettingsSecurity({
     }
   };
 
-  const trustCurrentDevice = async () => {
+  const trustCurrentDevice = async (unlocked?: Uint8Array) => {
     if (!unlockPolicy.allowTrustedDeviceApproval) {
       setError("Trusted-device approval is disabled by your organization policy.");
       return;
@@ -700,10 +698,12 @@ export default function SettingsSecurity({
       setTrustDeviceLoading(true);
       setError(null);
       setTrustedDeviceMessage(null);
-      ark = await getUnlockedArk();
+      ark = unlocked ?? (await getUnlockedArk());
       if (!ark) {
-        throw new Error("Unlock this browser before trusting this device.");
+        setDeviceUnlock("trust");
+        return;
       }
+      onUnlocked();
       await trustBrowser(sessionData.sub, ark);
       const [keysAfterTrust, devicesAfterTrust] = await Promise.all([
         api.getKeybag(),
@@ -715,7 +715,7 @@ export default function SettingsSecurity({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to trust this device");
     } finally {
-      if (ark) cryptoService.clearSensitiveData(ark);
+      if (ark && !unlocked) cryptoService.clearSensitiveData(ark);
       setTrustDeviceLoading(false);
     }
   };
@@ -759,7 +759,8 @@ export default function SettingsSecurity({
       setError(null);
       ark = await getUnlockedArk();
       if (!ark) {
-        throw new Error("Unlock this browser before approving another device.");
+        setDeviceUnlock("approve");
+        return;
       }
       const approvalPrivateKey = await deviceKeyStore.getApprovalPrivateKey(handle);
       if (!approvalPrivateKey) {
@@ -1451,12 +1452,9 @@ export default function SettingsSecurity({
                   <Badge tone="success">This browser is trusted</Badge>
                 ) : (
                   <Button
-                    onClick={trustCurrentDevice}
+                    onClick={() => trustCurrentDevice()}
                     loading={trustDeviceLoading}
-                    disabled={
-                      sessionData.keyState !== "unlocked" ||
-                      !unlockPolicy.allowTrustedDeviceApproval
-                    }
+                    disabled={!unlockPolicy.allowTrustedDeviceApproval}
                   >
                     Trust this browser
                   </Button>
@@ -1465,8 +1463,6 @@ export default function SettingsSecurity({
             >
               {!unlockPolicy.allowTrustedDeviceApproval ? (
                 <Alert tone="warning">Your organization turned off trusted browser approval.</Alert>
-              ) : sessionData.keyState !== "unlocked" ? (
-                <Alert tone="warning">Unlock encryption keys before trusting this browser.</Alert>
               ) : null}
               {trustedDeviceMessage && <Alert tone="success">{trustedDeviceMessage}</Alert>}
               {activeTrustedDevices.length > 0 ? (
@@ -1525,6 +1521,13 @@ export default function SettingsSecurity({
                 </Button>
               }
             >
+              {pendingApprovals.length > 0 &&
+                !currentDevice &&
+                unlockPolicy.allowTrustedDeviceApproval && (
+                  <Alert>
+                    Trust this browser to approve requests. Only do this on a device you control.
+                  </Alert>
+                )}
               {pendingApprovals.length > 0 ? (
                 <ItemList
                   items={pendingApprovals.map((approval) => ({
@@ -1545,9 +1548,11 @@ export default function SettingsSecurity({
                           size="compact"
                           onClick={() => approveApproval(approval)}
                           loading={deviceActionLoading === approval.request_id}
-                          disabled={!currentDevice || sessionData.keyState !== "unlocked"}
+                          disabled={!currentDevice || !unlockPolicy.allowTrustedDeviceApproval}
                         >
-                          Approve
+                          {currentDevice && sessionData.keyState !== "unlocked"
+                            ? "Unlock to approve"
+                            : "Approve"}
                         </Button>
                       </div>
                     ),
@@ -1697,6 +1702,33 @@ export default function SettingsSecurity({
       >
         {renderSection()}
       </SectionNav>
+      <Dialog
+        open={deviceUnlock !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeviceUnlock(null);
+        }}
+        title="Unlock this browser"
+        description={
+          deviceUnlock === "trust"
+            ? "You’re signed in. Unlock your keys to trust this browser and let it approve other browsers. Only continue on a device you control."
+            : "Unlock your encryption keys, then check the code before approving the other browser."
+        }
+      >
+        {deviceUnlock && (
+          <KeyUnlockFlow
+            sub={sessionData.sub}
+            email={sessionData.signInEmail || sessionData.email}
+            policy={unlockPolicy}
+            deviceAction={deviceUnlock}
+            onCancel={() => setDeviceUnlock(null)}
+            onUnlocked={async (ark) => {
+              setDeviceUnlock(null);
+              if (deviceUnlock === "trust") await trustCurrentDevice(ark);
+              else onUnlocked();
+            }}
+          />
+        )}
+      </Dialog>
       <Dialog
         open={passkeyEditor !== null}
         onOpenChange={(open) => {

@@ -54,10 +54,14 @@ export function clearAllSessionArks(exceptSub?: string): void {
   }
 }
 
-export async function resolveAccountKeyId(sub: string): Promise<string> {
+export async function resolveAccountKeyId(sub: string, ensureRecord = false): Promise<string> {
   const keybag = await apiService.getKeybag();
-  const activeKey = keybag.account_keys.find((key) => key.status === "active");
-  return activeKey ? activeKey.key_id : `legacy-drk:${sub}`;
+  const activeKey = keybag.account_keys.find((key) => key.sub === sub && key.status === "active");
+  if (activeKey) return activeKey.key_id;
+  if (keybag.account_keys.length) throw new Error("No active account key is available.");
+  const keyId = `legacy-drk:${sub}`;
+  if (ensureRecord) await apiService.createAccountKey({ keyId, version: "v1-drk" });
+  return keyId;
 }
 
 async function fetchSessionKey(): Promise<{ key: CryptoKey | null; allowed: boolean }> {

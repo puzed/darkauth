@@ -47,6 +47,7 @@ import {
   getKeyEnvelopes,
   postAccountKey,
   postKeyEnvelope,
+  postPasswordKeySetup,
   postRotateAccountKey,
 } from "../../controllers/user/keybag.ts";
 import { getLogout, postLogout } from "../../controllers/user/logout.ts";
@@ -485,6 +486,10 @@ export function createUserRouter(context: Context) {
 
       if (method === "PUT" && pathname === "/crypto/wrapped-drk") {
         return await putWrappedDrk(context, request, response);
+      }
+
+      if (method === "POST" && pathname === "/crypto/keybag/setup") {
+        return await postPasswordKeySetup(context, request, response);
       }
 
       if (method === "GET" && pathname === "/crypto/keybag") {

@@ -199,6 +199,7 @@ export interface AccountKeyResponse {
 }
 
 export interface KeyEnvelopeResponse {
+  created_at?: string;
   envelope_id: string;
   key_id: string;
   sub: string;
@@ -211,7 +212,16 @@ export interface KeyEnvelopeResponse {
   revoked_at?: string | null;
 }
 
+export interface PasswordKeysRequest {
+  sub: string;
+  key_id: string;
+  envelope_id: string;
+  wrapped_drk: string;
+  wrapped_key: string;
+}
+
 export interface KeybagResponse {
+  allow_legacy_password_fallback?: boolean;
   account_keys: AccountKeyResponse[];
   envelopes: KeyEnvelopeResponse[];
 }
@@ -882,7 +892,8 @@ class ApiService {
   async passwordChangeFinish(
     recordB64Url: string,
     exportKeyHashB64Url: string,
-    reauthToken?: string
+    reauthToken: string,
+    passwordKeys?: PasswordKeysRequest
   ): Promise<{ success: boolean }> {
     return this.request("/password/change/finish", {
       method: "POST",
@@ -890,6 +901,7 @@ class ApiService {
         record: recordB64Url,
         export_key_hash: exportKeyHashB64Url,
         reauth_token: reauthToken,
+        password_keys: passwordKeys,
       }),
     });
   }
@@ -1028,13 +1040,12 @@ class ApiService {
     return data.wrapped_drk;
   }
 
-  async putWrappedDrk(wrappedDrkBase64Url: string): Promise<void> {
-    const body = JSON.stringify({ wrapped_drk: wrappedDrkBase64Url });
-    await this.request("/crypto/wrapped-drk", { method: "PUT", body });
-  }
-
   async getKeybag(): Promise<KeybagResponse> {
     return this.request<KeybagResponse>("/crypto/keybag");
+  }
+
+  async setupPasswordKeys(keys: PasswordKeysRequest): Promise<void> {
+    await this.request("/crypto/keybag/setup", { method: "POST", body: JSON.stringify(keys) });
   }
 
   async createAccountKey(request: {

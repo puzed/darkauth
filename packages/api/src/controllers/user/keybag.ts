@@ -11,6 +11,7 @@ import {
   listKeyEnvelopes,
   revokeKeyEnvelope,
   rotateAccountKey,
+  storePasswordKeys,
 } from "../../models/keybag.ts";
 import { requireSession } from "../../services/sessions.ts";
 import type { Context, ControllerSchema } from "../../types.ts";
@@ -53,14 +54,64 @@ export const getKeybag = withRateLimit("key_management")(async function getKeyba
   const sub = await requireUserSub(context, request);
   const [accountKeys, envelopes] = await Promise.all([
     listAccountKeys(context, sub),
-    listKeyEnvelopes(context, sub),
+    listKeyEnvelopes(context, sub, { includeRevoked: true }),
   ]);
 
   sendJson(response, 200, {
     account_keys: accountKeys.map(serializeAccountKey),
-    envelopes: envelopes.map(serializeKeyEnvelope),
+    envelopes: envelopes.filter((envelope) => !envelope.revokedAt).map(serializeKeyEnvelope),
+    allow_legacy_password_fallback:
+      accountKeys.every((key) => key.status === "active") &&
+      !envelopes.some((envelope) => envelope.type === "password" && envelope.revokedAt),
   });
 });
+
+const wrappedRoot = z.string().length(80).refine(isValidBase64Url);
+
+export const PasswordKeysRequest = z
+  .object({
+    sub: z.string().min(1),
+    key_id: z.string().min(1).max(256),
+    envelope_id: z.string().min(1).max(256),
+    wrapped_drk: wrappedRoot,
+    wrapped_key: wrappedRoot,
+  })
+  .strict();
+
+export function decodePasswordKeys(sub: string, data: z.infer<typeof PasswordKeysRequest>) {
+  if (data.sub !== sub) throw new ValidationError("The signed-in account changed");
+  const keyId = data.key_id;
+  const envelopeId = data.envelope_id;
+  return {
+    keyId,
+    envelopeId,
+    wrappedDrk: fromBase64Url(data.wrapped_drk),
+    wrappedKey: fromBase64Url(data.wrapped_key),
+    aad: canonicalEnvelopeAad({
+      sub,
+      keyId,
+      envelopeId,
+      type: "password",
+      wrappingAlg: "OPAQUE-HKDF-SHA256+A256GCM/v2",
+    }),
+  };
+}
+
+export const postPasswordKeySetup = withAudit({
+  eventType: "ACCOUNT_KEY_CREATE",
+  resourceType: "account_key",
+  skipBodyCapture: true,
+})(
+  withRateLimit("key_management")(async (context, request, response): Promise<void> => {
+    const sub = await requireUserSub(context, request);
+    const parsed = parseBody(PasswordKeysRequest, await readBody(request));
+    const keys = decodePasswordKeys(sub, parsed);
+    await context.db.transaction(async (tx) => {
+      await storePasswordKeys({ ...context, db: tx } as Context, sub, keys, "setup");
+    });
+    sendJson(response, 201, { success: true });
+  })
+);
 
 export const postAccountKey = withAudit({
   eventType: "ACCOUNT_KEY_CREATE",
@@ -202,6 +253,20 @@ export const getKeybagSchema = {
   tags: ["Crypto"],
   summary: "keybag",
   responses: { 200: { description: "OK" }, ...genericErrors },
+} as const satisfies ControllerSchema;
+
+export const postPasswordKeySetupSchema = {
+  method: "POST",
+  path: "/crypto/keybag/setup",
+  tags: ["Crypto"],
+  summary: "Set up the first password key",
+  body: {
+    description: "",
+    required: true,
+    contentType: "application/json",
+    schema: PasswordKeysRequest,
+  },
+  responses: { 201: { description: "Created" }, ...genericErrors },
 } as const satisfies ControllerSchema;
 
 export const postAccountKeySchema = {

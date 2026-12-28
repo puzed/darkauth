@@ -1,8 +1,9 @@
 import { Alert, Button, Field, Form, Input, PasswordInput } from "@DarkAuth/ui";
 import { useState } from "react";
 import { useBranding } from "../hooks/useBranding";
+import { setupPasswordKeys } from "../services/accountUnlock";
 import apiService from "../services/api";
-import cryptoService, { toBase64Url } from "../services/crypto";
+import cryptoService from "../services/crypto";
 import { logger } from "../services/logger";
 import opaqueService, { type OpaqueRegistrationState } from "../services/opaque";
 import { saveUnlockedArk } from "../services/unlockedArk";
@@ -132,55 +133,22 @@ export default function Register({ onRegister, onSwitchToLogin }: RegisterProps)
       });
       if (registrationFinishResponse.requiresEmailVerification) {
         opaqueService.clearState(registrationStart.state);
-        cryptoService.clearSensitiveData(registrationFinish.passwordKey);
+        cryptoService.clearSensitiveData(
+          registrationFinish.passwordKey,
+          registrationFinish.exportKey
+        );
         setVerificationSent(formData.email);
         return;
       }
 
-      const keys = await cryptoService.deriveKeysFromExportKey(
-        registrationFinish.passwordKey,
-        registrationFinishResponse.sub
-      );
-      const drk = await cryptoService.generateDRK();
-      const wrappedDrk = await cryptoService.wrapDRK(
-        drk,
-        keys.wrapKey,
-        registrationFinishResponse.sub
-      );
-
-      let keysStored = false;
-      try {
-        await apiService.putWrappedDrk(toBase64Url(wrappedDrk));
-        const accountKey = await apiService.createAccountKey({ version: "v2" });
-        const wrappingAlg = "OPAQUE-HKDF-SHA256+A256GCM/v2";
-        const envelopeId = `env_${crypto.randomUUID()}`;
-        const aad = cryptoService.envelopeAad({
-          sub: registrationFinishResponse.sub,
-          keyId: accountKey.key_id,
-          envelopeId,
-          type: "password",
-          wrappingAlg,
-        });
-        const wrappedEnvelopeDrk = await cryptoService.wrapKeyMaterial(drk, keys.wrapKey, aad);
-        await apiService.createKeyEnvelope({
-          envelopeId,
-          keyId: accountKey.key_id,
-          type: "password",
-          label: "Password",
-          wrappingAlg,
-          wrappedKey: toBase64Url(wrappedEnvelopeDrk),
-          aad: toBase64Url(aad),
-          metadata: { version: "v2" },
-        });
-        keysStored = true;
-      } catch (error) {
-        logger.warn(error, "Failed to store wrapped DRK");
-        // Continue with registration even if DRK storage fails
-      }
-
       const sessionData = await apiService.getSession();
-
+      let drk: Uint8Array | undefined;
       try {
+        drk = await setupPasswordKeys(
+          registrationFinishResponse.sub,
+          registrationFinish.passwordKey
+        );
+        await saveUnlockedArk(registrationFinishResponse.sub, drk);
         const kp = await cryptoService.generateECDHKeyPair();
         const pub = await cryptoService.exportPublicKeyJWK(kp.publicKey);
         await apiService.putEncPublicJwk(pub);
@@ -203,20 +171,21 @@ export default function Register({ onRegister, onSwitchToLogin }: RegisterProps)
             : { detail: String(e) },
           "Failed to set up encryption keys"
         );
+      } finally {
+        opaqueService.clearState(registrationStart.state);
+        cryptoService.clearSensitiveData(
+          registrationFinish.passwordKey,
+          registrationFinish.exportKey
+        );
+        drk?.fill(0);
       }
-
-      // Clear sensitive data
-      opaqueService.clearState(registrationStart.state);
-
-      if (keysStored) await saveUnlockedArk(registrationFinishResponse.sub, drk);
-      cryptoService.clearSensitiveData(registrationFinish.passwordKey, drk);
 
       onRegister({
         sub: registrationFinishResponse.sub,
         name: sessionData.name,
         email: sessionData.email,
         passwordResetRequired: !!sessionData.passwordResetRequired,
-        keyState: "unlocked",
+        keyState: drk ? "unlocked" : "locked",
         organizationId: sessionData.organizationId,
         organizationSlug: sessionData.organizationSlug,
       });

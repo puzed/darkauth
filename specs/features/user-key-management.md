@@ -13,6 +13,7 @@ Status: implemented v2 model; session unlock tracked in [`tasks/session-bound-un
 ## Keybag API
 
 - `GET /crypto/keybag` returns account-key metadata and usable envelopes for the authenticated user.
+- `POST /crypto/keybag/setup` stores the first account key, password envelope and legacy wrapped copy in one transaction. Setup checks both stores under a user row lock and refuses to replace existing records.
 - `POST /crypto/keybag/account-key` records browser-created account-key metadata.
 - Envelope create and revoke endpoints store ciphertext and metadata; they never accept plaintext ARK or wrapping material.
 - Admin key-status endpoints expose metadata and can revoke an envelope. They do not decrypt it.
@@ -25,7 +26,11 @@ Status: implemented v2 model; session unlock tracked in [`tasks/session-bound-un
 3. The wrapping key encrypts ARK with authenticated metadata binding the subject, account key, envelope, type, and algorithm.
 4. The API stores only ciphertext, salt/algorithm metadata, and identifiers.
 
-Password change must unwrap the existing ARK and create a new password envelope from the new `export_key`. Password reset without an unlock method cannot recover existing encrypted data; recovery, passkey PRF, or trusted-device approval is required to preserve ARK.
+Password unlock tries active password envelopes for the signed-in user, newest first, including records written with the earlier wrapping method. A stale record does not prevent trying the remaining records. Rotation or password-envelope revocation disables the legacy fallback. A read failure leaves the keys unchanged. Authorization never offers to replace them.
+
+For accounts with multiple historical active records, the earliest active account ID remains the derivation context for app and session keys. Choosing a newer password envelope does not by itself change that context.
+
+The hosted password change sends the rewrapped keys with the new credential so the API can save them in one transaction. Password change must unwrap the existing ARK and create a new password envelope from the new `export_key`. Password reset without an unlock method cannot recover existing encrypted data; recovery, passkey PRF, or trusted-device approval is required to preserve ARK.
 
 ## Other unlock methods
 

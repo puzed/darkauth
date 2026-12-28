@@ -8,6 +8,7 @@ import {
 import { ConflictError, NotFoundError, ValidationError } from "../errors.ts";
 import { verifyJWT } from "../services/jwks.ts";
 import type { Context } from "../types.ts";
+import { type PasswordKeys, storePasswordKeys } from "./keybag.ts";
 
 export async function userPasswordChangeFinish(
   context: Context,
@@ -17,6 +18,7 @@ export async function userPasswordChangeFinish(
     recordBuffer: Uint8Array;
     exportKeyHash: string;
     reauthToken: string;
+    passwordKeys?: PasswordKeys;
   }
 ) {
   if (!context.services.opaque) throw new ValidationError("OPAQUE service not available");
@@ -41,6 +43,14 @@ export async function userPasswordChangeFinish(
     params.email
   );
   await context.db.transaction(async (tx) => {
+    if (params.passwordKeys) {
+      await storePasswordKeys(
+        { ...context, db: tx } as Context,
+        params.userSub,
+        params.passwordKeys,
+        "change"
+      );
+    }
     const existing = await tx.query.opaqueRecords.findFirst({
       where: eq(opaqueRecords.sub, params.userSub),
     });
