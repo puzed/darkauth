@@ -295,13 +295,25 @@ export async function unlockWithRecoveryKey(sub: string, secret: string): Promis
   const active = recoveryKeys.find((key) => (!key.sub || key.sub === sub) && !key.revoked_at);
   if (!active) throw new Error("No recovery key is registered for this account.");
 
-  const secretBytes = fromBase64Url(secret.trim());
+  const invalidKey =
+    "That recovery key didn’t work. Check your most recently saved copy and try again.";
+  let secretBytes: Uint8Array;
+  try {
+    secretBytes = fromBase64Url(secret.trim());
+  } catch {
+    throw new Error(invalidKey);
+  }
   let verifier: Uint8Array | null = null;
   let wrapKey: Uint8Array | null = null;
   let unwrapped: Uint8Array | null = null;
   try {
     verifier = await cryptoService.deriveRecoveryVerifier(secretBytes);
-    const used = await api.recordRecoveryKeyUse(active.recovery_key_id, toBase64Url(verifier));
+    const used = await api
+      .recordRecoveryKeyUse(active.recovery_key_id, toBase64Url(verifier))
+      .catch((error) => {
+        if (error.status === 403) throw new Error(invalidKey);
+        throw error;
+      });
     const { envelope } = used;
     if (!envelope || used.sub !== sub || envelope.revoked_at) {
       throw new Error("Recovery key envelope is missing.");

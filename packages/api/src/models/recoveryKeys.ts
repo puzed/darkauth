@@ -1,6 +1,6 @@
 import { hash as argonHash, verify as argonVerify } from "argon2";
 import { and, eq, isNull, ne } from "drizzle-orm";
-import { keyEnvelopes, recoveryKeys } from "../db/schema.ts";
+import { keyEnvelopes, recoveryKeys, users } from "../db/schema.ts";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors.ts";
 import type { Context } from "../types.ts";
 import { generateRandomString } from "../utils/crypto.ts";
@@ -27,6 +27,7 @@ export async function createRecoveryKey(
     verifier: Buffer;
     metadata?: Record<string, unknown>;
     revokeExisting?: boolean;
+    expectedRecoveryKeyIds?: string[];
   }
 ): Promise<RecoveryKeyWithEnvelope> {
   validateIdentifier(data.sub, "sub");
@@ -40,6 +41,19 @@ export async function createRecoveryKey(
   const verifierHash = await argonHash(data.verifier);
   const row = await context.db.transaction(async (tx) => {
     const txContext = { ...context, db: tx } as Context;
+    await tx.select({ sub: users.sub }).from(users).where(eq(users.sub, data.sub)).for("update");
+    if (data.expectedRecoveryKeyIds) {
+      const expected = new Set(data.expectedRecoveryKeyIds);
+      const current = await listRecoveryKeys(txContext, data.sub);
+      if (
+        current.length !== expected.size ||
+        current.some(({ recoveryKey }) => !expected.has(recoveryKey.recoveryKeyId))
+      ) {
+        throw new ConflictError(
+          "Recovery keys changed in another browser. Reload Security before trying again."
+        );
+      }
+    }
     const envelope = await createKeyEnvelope(txContext, {
       envelopeId,
       keyId: data.keyId,

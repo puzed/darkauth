@@ -41,7 +41,7 @@ interface UnlockFlowProps {
   email?: string | null;
   policy: UnlockPolicy;
   approvalContext?: ApprovalContext;
-  deviceAction?: "trust" | "approve";
+  deviceAction?: "trust" | "approve" | "recovery";
   onCancel?: () => void;
   previewApproval?: boolean;
   onUnlocked: (ark: Uint8Array) => void | Promise<void>;

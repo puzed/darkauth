@@ -58,6 +58,7 @@ const RecoveryKeyCreateRequest = z
     verifier: Base64UrlString,
     metadata: z.record(z.string(), z.unknown()).optional(),
     revoke_existing: z.boolean().optional(),
+    expected_recovery_key_ids: z.array(z.string().trim().min(1).max(256)).optional(),
   })
   .strict();
 
@@ -121,6 +122,7 @@ export const postRecoveryKey = withRateLimit("key_management")(
       verifier,
       metadata: parsed.metadata ?? {},
       revokeExisting: parsed.revoke_existing ?? false,
+      expectedRecoveryKeyIds: parsed.expected_recovery_key_ids,
     });
     sendJsonValidated(
       response,

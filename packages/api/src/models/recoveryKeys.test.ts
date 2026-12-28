@@ -136,7 +136,24 @@ test("createRecoveryKey can replace active recovery keys and revoke old envelope
       aad: Buffer.from("canonical-aad-2"),
       verifier: verifier("second verifier material"),
       revokeExisting: true,
+      expectedRecoveryKeyIds: ["rk_user_1"],
     });
+
+    for (const expectedRecoveryKeyIds of [[], ["rk_user_1"]]) {
+      await assert.rejects(
+        createRecoveryKey(context, {
+          keyId: "ark_user-sub_1",
+          sub: "user-sub",
+          wrappingAlg: "HKDF-SHA256+A256GCM/v2",
+          wrappedKey: Buffer.from("stale-replacement"),
+          aad: Buffer.from("canonical-aad-3"),
+          verifier: verifier(),
+          revokeExisting: true,
+          expectedRecoveryKeyIds,
+        }),
+        /Recovery keys changed/
+      );
+    }
 
     const active = await listRecoveryKeys(context, "user-sub");
     const all = await listRecoveryKeys(context, "user-sub", { includeRevoked: true });

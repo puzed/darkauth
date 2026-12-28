@@ -189,6 +189,27 @@ test("resolveSwitchOrganizationReturnTo rejects credentialed absolute URLs", asy
   );
 });
 
+test("session probes preserve 401 and only suggest refresh with a user refresh cookie", async () => {
+  for (const [cookie, canRefresh] of [
+    ["", false],
+    ["__Host-DarkAuth-Admin-Refresh=admin", false],
+    ["__Host-DarkAuth-User-Refresh=", false],
+    ["__Host-DarkAuth-User-Refresh=valid", true],
+  ] as const) {
+    const request = createRequest({});
+    request.headers.cookie = cookie;
+    const response = createResponse();
+    await getSessionController(createContext(null), request, response);
+    assert.equal(response.statusCode, 401);
+    assert.equal(response.headers["Cache-Control"], "no-store");
+    assert.deepEqual(response.json, {
+      code: "UNAUTHORIZED",
+      error: "No session cookie found",
+      canRefresh,
+    });
+  }
+});
+
 test("getSession returns current organization context", async () => {
   const { context, cleanup } = await createDatabaseContext();
   try {

@@ -57,7 +57,7 @@ async function signOut(page: Page) {
   await expect(page.getByRole('link', { name: 'Sign in again' })).toBeVisible()
 }
 
-async function authorize(page: Page, unlockPassword?: string) {
+async function authorize(page: Page, unlock?: string | (() => Promise<void>)) {
   const { publicKey, privateKey } = await generateKeyPair('ECDH-ES')
   const query = new URLSearchParams({
     client_id: 'encrypted-app', redirect_uri: redirectUri, response_type: 'code', scope: 'openid profile',
@@ -67,10 +67,12 @@ async function authorize(page: Page, unlockPassword?: string) {
   })
   await page.goto(servers.userUrl + '/authorize?' + query)
   await page.getByRole('button', { name: /^(Authorize|Unlock keys)$/ }).click()
-  if (unlockPassword) {
+  if (typeof unlock === 'function') {
+    await unlock()
+  } else if (unlock) {
     await expect(page.getByRole('button', { name: 'Unlock with Password' })).toBeVisible()
     await expect(page.getByText('Create new keys')).toHaveCount(0)
-    await page.locator('input[type=password]').fill(unlockPassword)
+    await page.locator('input[type=password]').fill(unlock)
     await page.getByRole('button', { name: 'Unlock with Password' }).click()
   }
   await expect(page).toHaveURL(/^https:\/\/app\.example\.test\/callback\?.*code=/)
@@ -209,4 +211,83 @@ test('legacy fallback cannot restore a revoked password envelope', async ({ page
   await expect(page.getByRole('heading', { name: 'Encryption keys locked' })).toBeVisible()
   expect(await listKeyEnvelopes(context, sub)).toHaveLength(0)
   expect(await listAccountKeys(context, sub)).toHaveLength(1)
+})
+
+test('the portal only attempts a session refresh when it has a refresh cookie', async ({ page }) => {
+  let attempts = 0
+  page.on('request', request => {
+    if (request.url().endsWith('/api/user/token')) attempts++
+  })
+  await signIn(page)
+  expect(attempts).toBe(0)
+  await page.context().clearCookies({ name: '__Host-DarkAuth-User' })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Your apps' })).toBeVisible()
+  expect(attempts).toBe(1)
+  await signOut(page)
+  await page.goto(servers.userUrl + '/login')
+  await expect(page.locator('input[type=email]')).toBeVisible()
+  expect(attempts).toBe(1)
+})
+
+test('recovery setup unlocks a locked browser and only replaces a key after confirming its saved copy', async ({ page }) => {
+  await signIn(page)
+  const original = await authorize(page)
+  await page.goto(servers.userUrl + '/security')
+  await forgetBrowserUnlock(page)
+  await page.reload()
+  await page.getByRole('button', { name: 'Set up recovery' }).click()
+  await page.getByRole('button', { name: 'Create recovery key' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.locator('input[type=password]').fill(user.password)
+  await dialog.getByRole('button', { name: 'Unlock with Password' }).click()
+  const saved = dialog.getByRole('button', { name: 'I’ve saved it' })
+  const input = dialog.getByLabel('Confirm recovery key')
+  const activate = dialog.getByRole('button', { name: 'Activate recovery key' })
+  const keys = async () => (await listKeyEnvelopes(servers.getContext(), sub)).filter(row => row.type === 'recovery').map(row => row.envelopeId)
+  const replaced = await dialog.locator('code').innerText()
+  await saved.click()
+  await expect(input).toBeFocused()
+  await input.fill('incomplete')
+  await activate.click()
+  await expect(dialog.getByText(/keys don’t match/)).toBeVisible()
+  expect(await keys()).toHaveLength(0)
+  await dialog.getByRole('button', { name: 'Show key again' }).click()
+  await saved.click()
+  await input.fill(replaced)
+  await activate.click()
+  const success = page.getByText(/Your recovery key is active/)
+  await expect(success).toBeVisible()
+  const before = await keys()
+  expect(before).toHaveLength(1)
+  const replace = page.getByRole('button', { name: 'Replace recovery key' })
+  await replace.click()
+  await saved.click()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(await keys()).toEqual(before)
+  await replace.click()
+  const active = await dialog.locator('code').innerText()
+  await saved.click()
+  await input.fill(active)
+  await page.route('**/crypto/recovery-keys', async route => {
+    await route.fetch()
+    await route.abort()
+  }, { times: 1 })
+  await dialog.getByRole('button', { name: 'Replace recovery key' }).click()
+  await expect(success).toBeVisible()
+  expect(await keys()).toHaveLength(1)
+  expect(await keys()).not.toEqual(before)
+  await forgetBrowserUnlock(page)
+  const recovered = await authorize(page, async () => {
+    await page.getByRole('radio', { name: 'Recovery key' }).click()
+    const unlock = page.getByRole('button', { name: 'Unlock with recovery key' })
+    const field = page.locator('input[type=password]')
+    await field.fill(replaced)
+    await unlock.click()
+    await expect(page.getByText(/That recovery key didn’t work/)).toBeVisible()
+    await field.fill(active)
+    await unlock.click()
+  })
+  expect(recovered).toBe(original)
 })

@@ -5,10 +5,8 @@ import {
   BackupCodes,
   Badge,
   Button,
-  Checkbox,
   CodeInput,
   type ConfirmOptions,
-  Copyable,
   DetailList,
   Dialog,
   EmptyState,
@@ -62,6 +60,7 @@ import {
   serializeRegistrationResponse,
 } from "../services/webauthn";
 import { KeyUnlockFlow } from "./KeyUnlockPanel";
+import { RecoveryKeySetup } from "./RecoveryKeySetup";
 import styles from "./SettingsSecurity.module.css";
 import { useUserPortal } from "./UserPortalContext";
 
@@ -166,15 +165,15 @@ export default function SettingsSecurity({
     previewData?.deviceApprovals || []
   );
   const [deviceActionLoading, setDeviceActionLoading] = useState<string | null>(null);
-  const [deviceUnlock, setDeviceUnlock] = useState<"trust" | "approve" | null>(null);
+  const [deviceUnlock, setDeviceUnlock] = useState<"trust" | "approve" | "recovery" | null>(null);
   const [trustDeviceLoading, setTrustDeviceLoading] = useState(false);
   const [currentDevice, setCurrentDevice] = useState<TrustedDeviceResponse | null>(null);
   const [trustedDeviceMessage, setTrustedDeviceMessage] = useState<string | null>(null);
   const [recoveryKeys, setRecoveryKeys] = useState<RecoveryKeyResponse[]>(
     previewData?.recoveryKeys || []
   );
-  const [recoverySecret, setRecoverySecret] = useState<string | null>(null);
-  const [recoverySecretSaved, setRecoverySecretSaved] = useState(false);
+  const [recoverySetup, setRecoverySetup] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState("");
   const [recoveryActionLoading, setRecoveryActionLoading] = useState<string | null>(null);
   const [passkeyActionLoading, setPasskeyActionLoading] = useState<string | null>(null);
   const [passkeyEditor, setPasskeyEditor] = useState<"create" | WebAuthnCredentialResponse | null>(
@@ -594,27 +593,42 @@ export default function SettingsSecurity({
     }
   };
 
-  const createRecoveryKey = async () => {
+  const beginRecoverySetup = async () => {
+    setError(null);
+    setRecoveryMessage("");
+    setRecoveryActionLoading("create");
+    try {
+      const ark = await getUnlockedArk();
+      if (!ark) {
+        setDeviceUnlock("recovery");
+        return;
+      }
+      cryptoService.clearSensitiveData(ark);
+      setRecoverySetup(true);
+    } catch (failure) {
+      setError(
+        failure instanceof Error ? failure.message : "Couldn’t check browser access. Try again."
+      );
+    } finally {
+      setRecoveryActionLoading(null);
+    }
+  };
+
+  const createRecoveryKey = async (secret: string, recoveryKeyId: string) => {
     let ark: Uint8Array | null = null;
     let secretBytes: Uint8Array | null = null;
     let recoveryWrapKey: Uint8Array | null = null;
     let verifier: Uint8Array | null = null;
     let wrappedKey: Uint8Array | null = null;
     try {
-      setRecoveryActionLoading("create");
-      setRecoverySecret(null);
-      setRecoverySecretSaved(false);
-      setError(null);
       ark = await getUnlockedArk();
       if (!ark) {
         throw new Error("Unlock this browser before creating a recovery key.");
       }
       const keyId = await resolveAccountKeyId(sessionData.sub, true);
-      secretBytes = crypto.getRandomValues(new Uint8Array(new ArrayBuffer(32)));
-      const secret = toBase64Url(secretBytes);
+      secretBytes = fromBase64Url(secret);
       recoveryWrapKey = await cryptoService.deriveRecoveryKeyMaterial(secretBytes, sessionData.sub);
       verifier = await cryptoService.deriveRecoveryVerifier(secretBytes);
-      const recoveryKeyId = `rk_${crypto.randomUUID()}`;
       const envelopeId = `env_${crypto.randomUUID()}`;
       const wrappingAlg = "DarkAuth-Recovery-HKDF-SHA256+A256GCM/v2";
       const aad = cryptoService.envelopeAad({
@@ -625,27 +639,37 @@ export default function SettingsSecurity({
         wrappingAlg,
       });
       wrappedKey = await cryptoService.wrapKeyMaterial(ark, recoveryWrapKey, aad);
-      await api.createRecoveryKey({
-        recoveryKeyId,
-        envelopeId,
-        keyId,
-        label: "Recovery key",
-        wrappingAlg,
-        wrappedKey: toBase64Url(wrappedKey),
-        aad: toBase64Url(aad),
-        verifier: toBase64Url(verifier),
-        metadata: { version: "v2" },
-        revokeExisting: activeRecoveryKeys.length > 0,
-      });
-      setRecoverySecret(secret);
-      const [keysAfterCreate, recoveryAfterCreate] = await Promise.all([
-        api.getKeybag(),
-        api.getRecoveryKeys(),
-      ]);
-      setKeybag(keysAfterCreate);
-      setRecoveryKeys(recoveryAfterCreate);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to create recovery key");
+      const created = await api
+        .createRecoveryKey({
+          recoveryKeyId,
+          envelopeId,
+          keyId,
+          label: "Recovery key",
+          wrappingAlg,
+          wrappedKey: toBase64Url(wrappedKey),
+          aad: toBase64Url(aad),
+          verifier: toBase64Url(verifier),
+          metadata: { version: "v2" },
+          revokeExisting: activeRecoveryKeys.length > 0,
+          expectedRecoveryKeyIds: activeRecoveryKeys.map((key) => key.recovery_key_id),
+        })
+        .catch(async (failure) => {
+          const current = await api.getRecoveryKeys().catch(() => null);
+          const saved = current?.find((key) => key.recovery_key_id === recoveryKeyId);
+          if (saved) return saved;
+          if (!current)
+            throw new Error(
+              "Couldn’t verify activation. Keep your saved copy and try again when you’re online."
+            );
+          throw failure;
+        });
+      setRecoveryKeys([created]);
+      setRecoverySetup(false);
+      setRecoveryMessage("Your recovery key is active. Keep your saved copy private.");
+      void api
+        .getKeybag()
+        .then(setKeybag)
+        .catch(() => {});
     } finally {
       const arraysToClear = [ark, secretBytes, recoveryWrapKey, verifier, wrappedKey].filter(
         (value): value is Uint8Array => value instanceof Uint8Array
@@ -653,21 +677,21 @@ export default function SettingsSecurity({
       if (arraysToClear.length > 0) {
         cryptoService.clearSensitiveData(...arraysToClear);
       }
-      setRecoveryActionLoading(null);
     }
   };
 
   const revokeRecoveryKey = async (recoveryKeyId: string) => {
     try {
+      setRecoveryMessage("");
       setRecoveryActionLoading(recoveryKeyId);
       setError(null);
       await api.revokeRecoveryKey(recoveryKeyId);
-      const [keysAfterRevoke, recoveryAfterRevoke] = await Promise.all([
-        api.getKeybag(),
-        api.getRecoveryKeys(),
-      ]);
-      setKeybag(keysAfterRevoke);
-      setRecoveryKeys(recoveryAfterRevoke);
+      setRecoveryKeys((keys) => keys.filter((key) => key.recovery_key_id !== recoveryKeyId));
+      setRecoveryMessage("Recovery key revoked. This copy can no longer unlock encrypted apps.");
+      void api
+        .getKeybag()
+        .then(setKeybag)
+        .catch(() => {});
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to revoke recovery key");
     } finally {
@@ -815,9 +839,8 @@ export default function SettingsSecurity({
   const activeEnvelopes = keybag?.envelopes.filter((envelope) => !envelope.revoked_at) ?? [];
   const activePasskeys = passkeys.filter((passkey) => !passkey.revoked_at);
   const unlockPasskeys = activePasskeys.filter((passkey) => passkey.can_unlock);
-  const recoveryEnvelopes = activeEnvelopes.filter((envelope) => envelope.type === "recovery");
   const activeRecoveryKeys = recoveryKeys.filter((key) => !key.revoked_at);
-  const recoveryCount = activeRecoveryKeys.length || recoveryEnvelopes.length;
+  const recoveryCount = activeRecoveryKeys.length;
   const passwordEnvelopeCount = activeEnvelopes.filter(
     (envelope) => envelope.type === "password"
   ).length;
@@ -919,7 +942,7 @@ export default function SettingsSecurity({
     {
       id: "recovery",
       label: "Recovery",
-      detail: "Recover encrypted access when other methods are unavailable",
+      detail: "Open encrypted apps if you lose access to your trusted browsers.",
       state: !unlockPolicy.allowRecoveryKey
         ? "Disabled by policy"
         : recoveryCount
@@ -959,10 +982,14 @@ export default function SettingsSecurity({
           <Button
             variant="secondary"
             size="compact"
-            aria-label={`Manage ${row.label}`}
+            aria-label={
+              row.id === "recovery" && row.tone === "warning"
+                ? "Set up recovery"
+                : `Manage ${row.label}`
+            }
             onClick={() => setActiveSection(row.id)}
           >
-            Manage
+            {row.id === "recovery" && row.tone === "warning" ? "Set up" : "Manage"}
           </Button>
         </div>
       ),
@@ -1365,44 +1392,30 @@ export default function SettingsSecurity({
         return (
           <Section
             title="Recovery Key"
-            description="A recovery key opens your encrypted apps if you lose every other way in. Keep it somewhere safe."
+            description="After you sign in, use a recovery key to open encrypted apps if you lose access to your trusted browsers."
             actions={
-              <Button
-                onClick={createRecoveryKey}
-                loading={recoveryActionLoading === "create"}
-                disabled={!unlockPolicy.allowRecoveryKey || sessionData.keyState !== "unlocked"}
-              >
-                {activeRecoveryKeys.length > 0 ? "Rotate recovery key" : "Create recovery key"}
-              </Button>
+              unlockPolicy.allowRecoveryKey && (
+                <Button
+                  onClick={beginRecoverySetup}
+                  loading={recoveryActionLoading === "create"}
+                  disabled={!!recoveryActionLoading}
+                >
+                  {recoveryCount ? "Replace recovery key" : "Create recovery key"}
+                </Button>
+              )
             }
           >
             {!unlockPolicy.allowRecoveryKey ? (
               <Alert tone="warning">Your organization turned off recovery keys.</Alert>
-            ) : sessionData.keyState !== "unlocked" ? (
-              <Alert>Unlock encrypted app access before creating a recovery key.</Alert>
-            ) : null}
-            {recoverySecret && (
-              <Alert tone="warning" title="Save this recovery key now. It will not be shown again.">
-                <div className={styles.stack}>
-                  <Copyable value={recoverySecret} label="recovery key" />
-                  <Checkbox
-                    label="I saved this recovery key somewhere safe."
-                    checked={recoverySecretSaved}
-                    onCheckedChange={setRecoverySecretSaved}
-                  />
-                  <div>
-                    <Button
-                      variant="secondary"
-                      disabled={!recoverySecretSaved}
-                      onClick={() => setRecoverySecret(null)}
-                    >
-                      Done
-                    </Button>
-                  </div>
-                </div>
-              </Alert>
+            ) : recoveryMessage ? (
+              <Alert tone="success">{recoveryMessage}</Alert>
+            ) : (
+              <p className={styles.text}>
+                Check that you can open older items first. Recovery only covers data you can unlock
+                in this browser.
+              </p>
             )}
-            {activeRecoveryKeys.length > 0 ? (
+            {recoveryCount > 0 && (
               <ItemList
                 items={activeRecoveryKeys.map((recoveryKey) => ({
                   key: recoveryKey.recovery_key_id,
@@ -1418,7 +1431,8 @@ export default function SettingsSecurity({
                         confirmThen(
                           {
                             title: "Revoke this recovery key?",
-                            description: "The saved key stops working.",
+                            description:
+                              "This copy will stop working immediately. Make sure you have another way to open encrypted apps.",
                             confirmLabel: "Revoke key",
                           },
                           () => revokeRecoveryKey(recoveryKey.recovery_key_id)
@@ -1429,14 +1443,6 @@ export default function SettingsSecurity({
                     </Button>
                   ),
                 }))}
-              />
-            ) : (
-              <EmptyState
-                title={
-                  recoveryEnvelopes.length > 0
-                    ? "A recovery key is registered for this account"
-                    : "No recovery key yet"
-                }
               />
             )}
           </Section>
@@ -1702,6 +1708,13 @@ export default function SettingsSecurity({
       >
         {renderSection()}
       </SectionNav>
+      {recoverySetup && (
+        <RecoveryKeySetup
+          replacing={recoveryCount > 0}
+          onCancel={() => setRecoverySetup(false)}
+          onSave={createRecoveryKey}
+        />
+      )}
       <Dialog
         open={deviceUnlock !== null}
         onOpenChange={(open) => {
@@ -1711,7 +1724,9 @@ export default function SettingsSecurity({
         description={
           deviceUnlock === "trust"
             ? "You’re signed in. Unlock your keys to trust this browser and let it approve other browsers. Only continue on a device you control."
-            : "Unlock your encryption keys, then check the code before approving the other browser."
+            : deviceUnlock === "recovery"
+              ? "You’re signed in. Unlock your encrypted apps here to set up a recovery key."
+              : "Unlock your encryption keys, then check the code before approving the other browser."
         }
       >
         {deviceUnlock && (
@@ -1724,7 +1739,10 @@ export default function SettingsSecurity({
             onUnlocked={async (ark) => {
               setDeviceUnlock(null);
               if (deviceUnlock === "trust") await trustCurrentDevice(ark);
-              else onUnlocked();
+              else {
+                onUnlocked();
+                if (deviceUnlock === "recovery") setRecoverySetup(true);
+              }
             }}
           />
         )}
